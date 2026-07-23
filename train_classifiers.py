@@ -7,6 +7,8 @@ import warnings
 from itertools import combinations
 from sklearn.svm import LinearSVC
 from sklearn.model_selection import GridSearchCV
+from sklearn.preprocessing import StandardScaler
+from sklearn.pipeline import make_pipeline
 from sklearn.metrics import accuracy_score, f1_score, balanced_accuracy_score
 from sklearn.exceptions import ConvergenceWarning
 import feature_utils
@@ -51,7 +53,13 @@ groups = {
   'interleukin_1': ['interleukin_1_alpha', 'interleukin_1_beta'],
   'histone': ['histone_h2a', 'histone_h2b'],
   'cytochrome_p450': ['cytochrome_p450_cyp3', 'cytochrome_p450_cyp51'],
-  'globins': ['myoglobin', 'hemoglobin_alpha', 'hemoglobin_beta']
+  'globins': ['myoglobin', 'hemoglobin_alpha', 'hemoglobin_beta'],
+  'dehydrogenase': ['lactate_dehydrogenase', 'malate_dehydrogenase'],
+  'actin': ['actin_alpha', 'actin_beta'],
+  'calmodulin_like': ['calmodulin', 'troponin_c'],
+  'g_alpha': ['g_alpha_s', 'g_alpha_i'],
+  'cdk': ['cdk1', 'cdk2'],
+  'shsp': ['alpha_crystallin', 'shsp_other']
 }
 
 gpcr_super = ['gpcr_rhodopsin_like', 'gpcr_glutamate_like', 'gpcr_secretin_like']
@@ -102,6 +110,11 @@ for group, fam1, fam2 in pairs:
     print(f"Skipping {fam1} vs {fam2} due to missing data")
     continue
     
+  feat_key = list(feature_funcs.keys())[0]
+  if len(family_data[fam1]['test'][feat_key]) < 15 or len(family_data[fam2]['test'][feat_key]) < 15:
+    print(f"Skipping {fam1} vs {fam2} due to insufficient test samples (< 15)")
+    continue
+    
   pair_name = f'{fam1}_vs_{fam2}'
   pair_dir = f'saved_classifiers/{pair_name}'
   os.makedirs(pair_dir, exist_ok=True)
@@ -134,24 +147,24 @@ for group, fam1, fam2 in pairs:
     y_test = np.concatenate([y_test_1, y_test_2])
     
     # 2-Stage Coarse-to-Fine Grid Search for C
-    features_sum_to_one = {'aac', '4group', 'dayhoff', 'conjoint_triad'}
-    fit_intercept = feat_name not in features_sum_to_one
-    
-    clf = LinearSVC(loss='hinge', class_weight='balanced', max_iter=50000, random_state=42, fit_intercept=fit_intercept)
+    clf = make_pipeline(
+        StandardScaler(),
+        LinearSVC(loss='hinge', class_weight='balanced', max_iter=50000, random_state=42, fit_intercept=True)
+    )
     
     # Stage 1: Coarse search
-    coarse_grid = {'C': np.logspace(-3, 3, 7)}
+    coarse_grid = {'linearsvc__C': np.logspace(-3, 3, 7)}
     grid_coarse = GridSearchCV(clf, coarse_grid, cv=5, scoring='balanced_accuracy')
     grid_coarse.fit(X_train, y_train)
-    best_coarse_C = grid_coarse.best_params_['C']
+    best_coarse_C = grid_coarse.best_params_['linearsvc__C']
     
     # Stage 2: Fine search
-    fine_grid = {'C': np.logspace(np.log10(best_coarse_C) - 1, np.log10(best_coarse_C) + 1, 11)}
+    fine_grid = {'linearsvc__C': np.logspace(np.log10(best_coarse_C) - 1, np.log10(best_coarse_C) + 1, 11)}
     grid_fine = GridSearchCV(clf, fine_grid, cv=5, scoring='balanced_accuracy')
     grid_fine.fit(X_train, y_train)
     
     best_clf = grid_fine.best_estimator_
-    best_C = grid_fine.best_params_['C']
+    best_C = grid_fine.best_params_['linearsvc__C']
     val_acc = grid_fine.best_score_
     
     y_train_pred = best_clf.predict(X_train)

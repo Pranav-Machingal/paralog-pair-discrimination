@@ -1,14 +1,41 @@
+"""
+download_datasets.py
+
+This script downloads protein sequence datasets from the UniProt REST API.
+It fetches both manually reviewed (SwissProt) and computationally annotated (TrEMBL) entries
+for several predefined protein families. The script filters outliers using a 1.96-sigma
+(95% confidence interval) sequence length rule, removes exact sequence duplicates, 
+and generates an 80/20 train/test split. It also compiles summary statistics into dataset_info.csv.
+"""
+
 import os
 import requests
 import pandas as pd
 import io
 import urllib.parse
+import argparse
 from sklearn.model_selection import train_test_split
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
+# Parse command line arguments
+parser = argparse.ArgumentParser(description="Download UniProt protein datasets.")
+parser.add_argument('--redo', action='store_true', help='Force redownload of all datasets')
+args = parser.parse_args()
+
+# Configure a robust requests session with retries for handling API throttling or connection drops
+session = requests.Session()
+# Retry up to 5 times with exponential backoff for specific HTTP errors
+retry = Retry(connect=5, read=5, backoff_factor=1.0, status_forcelist=[ 429, 500, 502, 503, 504 ])
+adapter = HTTPAdapter(max_retries=retry)
+session.mount('http://', adapter)
+session.mount('https://', adapter)
+
+# Dictionary of protein families and their corresponding UniProt query strings.
 families = {
   'lysozyme_like': {
     'lysozyme_c': '(protein_name:"lysozyme C") AND (fragment:false) NOT (existence:4) NOT (existence:5) AND (ec:3.2.1.17)',
-    'alpha_lactalbumin': '(protein_name:"alpha lactalbumin") AND (protein_name:"Lactose synthase B protein") AND (fragment:false) NOT (existence:4) NOT (existence:5)'
+    'alpha_lactalbumin': '((protein_name:"alpha lactalbumin") OR (protein_name:"Lactose synthase B protein")) AND (fragment:false) NOT (existence:4) NOT (existence:5)'
   },
   'protease': {
     'trypsin': '(family:"peptidase S1 family") AND (protein_name:trypsin) AND (fragment:false) AND (ec:3.4.21.4) NOT (existence:5) NOT (existence:4) NOT (annotation_score:1)',
@@ -19,12 +46,12 @@ families = {
     'tubulin_beta': '(protein_name:"tubulin beta") AND (family:"tubulin family") AND (fragment:false) NOT (annotation_score:1) NOT (annotation_score:2)'
   },
   'interleukin_1': {
-    'interleukin_1_alpha': '(protein_name:"interleukin-1 alpha") AND (family:il-1) AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1)',
-    'interleukin_1_beta': '(protein_name:"interleukin-1 beta") AND (family:il-1) AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1)'
+    'interleukin_1_alpha': '(gene:IL1A) AND (family:il-1) AND (fragment:false) NOT (existence:5) NOT (annotation_score:1)',
+    'interleukin_1_beta': '(gene:IL1B) AND (family:il-1) AND (fragment:false) NOT (existence:5) NOT (annotation_score:1)'
   },
   'histone': {
-    'histone_h2a': '(protein_name:"histone h2a") AND (family:histone) AND (fragment:false) NOT (existence:4) NOT (existence:5)',
-    'histone_h2b': '(protein_name:"histone h2b") AND (family:histone) AND (fragment:false) NOT (existence:4) NOT (existence:5)'
+    'histone_h2a': '(protein_name:"histone h2a") AND (family:histone) AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)',
+    'histone_h2b': '(protein_name:"histone h2b") AND (family:histone) AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)'
   },
   'cytochrome_p450': {
     'cytochrome_p450_cyp3': '(family:"Cytochrome P450") AND ((gene:cyp3) OR (gene:cyp3A*)) AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1)',
@@ -36,112 +63,201 @@ families = {
     'hemoglobin_beta': '(protein_name:"hemoglobin beta") AND (xref:interpro-IPR002337) AND (fragment:false) NOT (existence:5) NOT (existence:4)'
   },
   'gpcrs': {
-    'gpcr_rhodopsin_like': '(family:"g-protein coupled receptor 1 family") AND (fragment:false) NOT (existence:5) NOT (existence:4)',
-    'gpcr_lipid': '(family:"g-protein coupled receptor 1 family") AND ((protein_name:cannabinoid) OR (protein_name:sphingosine) OR (protein_name:lysophosphatidic) OR (protein_name:prostaglandin) OR (protein_name:leukotriene) OR (protein_name:thromboxane) OR (protein_name:"platelet-activating") OR (protein_name:"free fatty acid") OR (protein_name:oxylipin)) AND (fragment:false) NOT (existence:5) NOT (existence:4)',
-    'gpcr_peptide': '(family:"g-protein coupled receptor 1 family") AND ((protein_name:angiotensin) OR (protein_name:bradykinin) OR (protein_name:chemokine) OR (protein_name:endothelin) OR (protein_name:galanin) OR (protein_name:melanocortin) OR (protein_name:neuropeptide) OR (protein_name:opioid) OR (protein_name:somatostatin) OR (protein_name:vasopressin) OR (protein_name:oxytocin) OR (protein_name:orexin) OR (protein_name:tachykinin) OR (protein_name:cholecystokinin)) AND (fragment:false) NOT (existence:5) NOT (existence:4)',
-    'gpcr_aminergic': '(family:"g-protein coupled receptor 1 family") AND ((protein_name:dopamine) OR (protein_name:serotonin) OR (protein_name:adrenergic) OR (protein_name:histamine) OR (protein_name:muscarinic) OR (protein_name:"trace amine")) AND (fragment:false) NOT (existence:5) NOT (existence:4)',
-    'gpcr_glutamate_like': '(family:"g-protein coupled receptor 3 family") AND (fragment:false) NOT (existence:5) NOT (existence:4)',
-    'gpcr_secretin_like': '(family:"g-protein coupled receptor 2 family") AND (fragment:false) NOT (existence:5) NOT (existence:4)'
+    'gpcr_rhodopsin_like': '(family:"g-protein coupled receptor 1 family") AND (fragment:false) NOT (existence:5) NOT (existence:4) NOT (annotation_score:1) NOT (annotation_score:2)',
+    'gpcr_lipid': '(family:"g-protein coupled receptor 1 family") AND ((protein_name:cannabinoid) OR (protein_name:sphingosine) OR (protein_name:lysophosphatidic) OR (protein_name:prostaglandin) OR (protein_name:leukotriene) OR (protein_name:thromboxane) OR (protein_name:"platelet-activating") OR (protein_name:"free fatty acid") OR (protein_name:oxylipin)) AND (fragment:false) NOT (existence:5) NOT (existence:4) NOT (annotation_score:1) NOT (annotation_score:2)',
+    'gpcr_peptide': '(family:"g-protein coupled receptor 1 family") AND ((protein_name:angiotensin) OR (protein_name:bradykinin) OR (protein_name:chemokine) OR (protein_name:endothelin) OR (protein_name:galanin) OR (protein_name:melanocortin) OR (protein_name:neuropeptide) OR (protein_name:opioid) OR (protein_name:somatostatin) OR (protein_name:vasopressin) OR (protein_name:oxytocin) OR (protein_name:orexin) OR (protein_name:tachykinin) OR (protein_name:cholecystokinin)) AND (fragment:false) NOT (existence:5) NOT (existence:4) NOT (annotation_score:1) NOT (annotation_score:2)',
+    'gpcr_aminergic': '(family:"g-protein coupled receptor 1 family") AND ((protein_name:dopamine) OR (protein_name:serotonin) OR (protein_name:adrenergic) OR (protein_name:histamine) OR (protein_name:muscarinic) OR (protein_name:"trace amine")) AND (fragment:false) NOT (existence:5) NOT (existence:4) NOT (annotation_score:1) NOT (annotation_score:2)',
+    'gpcr_glutamate_like': '(family:"g-protein coupled receptor 3 family") AND (fragment:false) NOT (existence:5) NOT (existence:4) NOT (annotation_score:1) NOT (annotation_score:2)',
+    'gpcr_secretin_like': '(family:"g-protein coupled receptor 2 family") AND (fragment:false) NOT (existence:5) NOT (existence:4) NOT (annotation_score:1) NOT (annotation_score:2)'
+  },
+  'dehydrogenase': {
+    'lactate_dehydrogenase': '(protein_name:"lactate dehydrogenase") AND (family:"ldh mdh superfamily") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)',
+    'malate_dehydrogenase': '(protein_name:"malate dehydrogenase") AND (family:"ldh mdh superfamily") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)'
+  },
+  'actin': {
+    'actin_alpha': '(protein_name:"actin, alpha") AND (family:"actin family") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)',
+    'actin_beta': '(protein_name:"actin, beta") AND (family:"actin family") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)'
+  },
+  'calmodulin_like': {
+    'calmodulin': '(protein_name:"calmodulin") AND (family:"calmodulin family") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)',
+    'troponin_c': '(protein_name:"troponin C") AND (family:"troponin C family") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)'
+  },
+  'g_alpha': {
+    'g_alpha_s': '(protein_name:"G(s) subunit alpha") AND (family:"g-alpha family") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)',
+    'g_alpha_i': '(protein_name:"G(i) subunit alpha") AND (family:"g-alpha family") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)'
+  },
+  'cdk': {
+    'cdk1': '(protein_name:"cyclin-dependent kinase 1") AND (family:"protein kinase superfamily") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)',
+    'cdk2': '(protein_name:"cyclin-dependent kinase 2") AND (family:"protein kinase superfamily") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)'
+  },
+  'shsp': {
+    'alpha_crystallin': '(protein_name:"alpha-crystallin") AND (family:"small heat shock protein (hsp20) family") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)',
+    'shsp_other': '(family:"small heat shock protein (hsp20) family") NOT (protein_name:"alpha-crystallin") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)'
   }
 }
 
-base_url = 'https://rest.uniprot.org/uniprotkb/stream?fields=accession%2Csequence%2Corganism_name&format=tsv&query='
+import re
 
+# Base UniProt API URL requesting Accession, Sequence, Organism Name, and Chain as TSV
+base_url = 'https://rest.uniprot.org/uniprotkb/stream?fields=accession%2Csequence%2Corganism_name%2Cft_chain&format=tsv&query='
+
+def extract_mature_sequence(row):
+  """
+  Parses the 'Chain' feature to extract the mature sequence, removing
+  signal peptides or propeptides from precursor proteins.
+  """
+  seq = row.get('Sequence', '')
+  if not isinstance(seq, str):
+    return seq
+      
+  chain_info = row.get('Chain', '')
+  if isinstance(chain_info, str) and chain_info.strip():
+    # Find the first explicitly defined chain (usually the main mature chain)
+    chains = re.findall(r'CHAIN\s+(\d+)\.\.(\d+)', chain_info)
+    if chains:
+      start, end = int(chains[0][0]), int(chains[0][1])
+      # UniProt is 1-indexed and inclusive, Python is 0-indexed and exclusive
+      return seq[start-1:end]
+          
+  return seq
+
+# Load existing dataset info if available
+old_info_df = None
+if os.path.exists('datasets/dataset_info.csv'):
+    old_info_df = pd.read_csv('datasets/dataset_info.csv')
+
+# List to accumulate summary statistics for each family to write to dataset_info.csv
 dataset_info = []
 
 for group, proteins in families.items():
+  # Create directory for the paralog pair/group
   os.makedirs(f'datasets/{group}', exist_ok=True)
+  
   for name, query in proteins.items():
     train_path = f'datasets/{group}/{name}_train.csv'
     test_path = f'datasets/{group}/{name}_test.csv'
       
+    if not args.redo and os.path.exists(train_path) and os.path.exists(test_path):
+      print(f"Skipping {name}, datasets already exist. Use --redo to force redownload.")
+      if old_info_df is not None and name in old_info_df['Family'].values:
+        row = old_info_df[old_info_df['Family'] == name].iloc[0].to_dict()
+        dataset_info.append(row)
+      continue
+
+    # 1. Fetch SwissProt (reviewed) dataset
     sp_query = f'({query}) AND (reviewed:true)'
     sp_url = base_url + urllib.parse.quote(sp_query)
     
     print(f"Downloading SwissProt for {name}...")
     try:
-      sp_tsv = requests.get(sp_url).text
+      sp_tsv = session.get(sp_url, timeout=30).text
       if not sp_tsv.strip():
         print(f"No SwissProt data for {name}")
         df_sp = pd.DataFrame()
+        df_sp['Source'] = pd.Series(dtype='str')
       else:
         df_sp = pd.read_csv(io.StringIO(sp_tsv), sep='\t')
+        df_sp['Sequence'] = df_sp.apply(extract_mature_sequence, axis=1)
+        df_sp['Source'] = 'SwissProt'
     except Exception as e:
       print(f"Failed to download SwissProt for {name}: {e}")
       continue
 
+    # Skip processing if SwissProt is empty because we need it to calculate length bounds
     if len(df_sp) == 0:
       print(f"Skipping {name} due to empty SwissProt dataset")
       continue
       
+    # 2. Calculate length statistics from the SwissProt dataset to identify outliers
     df_sp = df_sp.dropna(subset=['Sequence'])
     seq_lengths = df_sp['Sequence'].str.len()
     mean_len = seq_lengths.mean()
     std_len = seq_lengths.std()
     
+    # Handle edge case where std dev cannot be calculated (e.g. only 1 sequence)
     if pd.isna(std_len):
       std_len = 0.0
       
+    # Define acceptable sequence length bounds using the 3-sigma rule
     lower_bound = mean_len - 3 * std_len
     upper_bound = mean_len + 3 * std_len
     
+    # 3. Fetch TrEMBL (unreviewed) dataset
     tr_query = f'({query}) AND (reviewed:false)'
     tr_url = base_url + urllib.parse.quote(tr_query)
     
     print(f"Downloading TrEMBL for {name}...")
     try:
-      tr_tsv = requests.get(tr_url).text
+      tr_tsv = session.get(tr_url, timeout=30).text
       if not tr_tsv.strip():
         print(f"No TrEMBL data for {name}")
         df_tr = pd.DataFrame()
+        df_tr['Source'] = pd.Series(dtype='str')
       else:
         df_tr = pd.read_csv(io.StringIO(tr_tsv), sep='\t')
+        df_tr['Sequence'] = df_tr.apply(extract_mature_sequence, axis=1)
+        df_tr['Source'] = 'TrEMBL'
     except Exception as e:
       print(f"Failed to download TrEMBL for {name}: {e}")
       df_tr = pd.DataFrame()
       
+    # Drop records with missing sequences
     if len(df_tr) > 0:
       df_tr = df_tr.dropna(subset=['Sequence'])
       
+    # 4. Combine SwissProt and TrEMBL sequences
     df_all = pd.concat([df_sp, df_tr], ignore_index=True)
     if len(df_all) == 0:
       print(f"No data for {name} after combining")
       continue
       
+    # 5. Filter outliers (sequences outside the 3-sigma bounds calculated from SwissProt)
     lengths = df_all['Sequence'].str.len()
     df_filtered = df_all[(lengths >= lower_bound) & (lengths <= upper_bound)]
+    
+    # 6. Deduplicate to ensure each amino acid sequence string is unique in the dataset
     df_filtered = df_filtered.drop_duplicates(subset=['Sequence'])
     
     if len(df_filtered) == 0:
       print(f"No data for {name} after filtering")
       continue
       
+    # 7. Split dataset into 80% Train / 20% Test, shuffling randomly
     if len(df_filtered) > 1:
       df_train, df_test = train_test_split(df_filtered, test_size=0.2, random_state=42, shuffle=True)
     else:
+      # If only 1 record remains, put it in train and leave test empty
       df_train = df_filtered
       df_test = pd.DataFrame(columns=df_filtered.columns)
       
+    # Save the splits to disk
     df_train.to_csv(train_path, index=False)
     df_test.to_csv(test_path, index=False)
     
+    # Extract unique organism counts for the summary (handles both 'Organism' and 'Organism (ID)' columns)
     org_col = next((col for col in df_filtered.columns if 'Organism' in col), None)
     num_organisms = df_filtered[org_col].nunique() if org_col else 0
     
+    final_lengths = df_filtered['Sequence'].str.len()
+    sp_final_count = len(df_filtered[df_filtered['Source'] == 'SwissProt']) if 'Source' in df_filtered.columns else 0
+    tr_final_count = len(df_filtered[df_filtered['Source'] == 'TrEMBL']) if 'Source' in df_filtered.columns else 0
+    
+    # 8. Record summary statistics for the final dataset_info file
     dataset_info.append({
       'Family': name,
       'Group': group,
-      'SwissProt_Count': len(df_sp),
-      'TrEMBL_Count': len(df_tr),
+      'SwissProt_Count': sp_final_count,
+      'TrEMBL_Count': tr_final_count,
       'Num_Organisms': num_organisms,
       'Train_Count': len(df_train),
       'Test_Count': len(df_test),
-      'Mean_Seq_Length': lengths.mean(),
-      'Std_Seq_Length': lengths.std() if not pd.isna(lengths.std()) else 0.0
+      'Mean_Seq_Length': final_lengths.mean(),
+      'Std_Seq_Length': final_lengths.std() if not pd.isna(final_lengths.std()) else 0.0
     })
     
     print(f"Saved {name}: {len(df_train)} train, {len(df_test)} test records")
 
+# 9. Save compiled statistics for all processed families to dataset_info.csv
 info_df = pd.DataFrame(dataset_info)
 info_df.to_csv('datasets/dataset_info.csv', index=False)
 print("Saved dataset_info.csv")
