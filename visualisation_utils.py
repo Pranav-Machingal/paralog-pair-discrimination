@@ -9,8 +9,8 @@ def plot_classification_results(results_df, metric_suffix='Balanced_Accuracy'):
     """
     Creates subplots for each paralog pair to visualize classification results.
     X-axis shows the features, Y-axis shows the specified metric scores.
-    Different colors represent Train/Val/Test (darkest for Test).
-    Different symbols represent the different features.
+    Different base colors represent different features.
+    Train/Val/Test are shown with different markers (o, s, ^) and increasing color shade.
     
     Parameters:
     results_df (pd.DataFrame): DataFrame containing the classification results.
@@ -21,13 +21,27 @@ def plot_classification_results(results_df, metric_suffix='Balanced_Accuracy'):
     pairs = results_df['Pair'].unique()
     features = results_df['Feature'].unique()
     
-    # Set up marker dictionary for features
-    markers = ['o', 's', '^', 'D', 'v', 'p', '*', 'h', '<', '>']
-    feature_markers = {feat: markers[i % len(markers)] for i, feat in enumerate(features)}
+    # Prettier names for the features to improve xtick labels
+    feature_names = {
+        'aac': 'AAC',
+        '4group': '4-Group',
+        '6group': '6-Group',
+        'dayhoff': 'Dayhoff',
+        'conjoint_triad': 'Conjoint Triad',
+        'taylor': 'Taylor',
+        'multilabel': 'Multi-label'
+    }
     
-    # Set up colors for train/val/test (light to dark blues)
-    colors = sns.color_palette("Blues", 4)
-    train_color, val_color, test_color = colors[1], colors[2], colors[3]
+    # Set up base colors for each feature and generate 3 shades (Train, Val, Test)
+    base_colors = sns.color_palette("husl", len(features))
+    feature_shades = {}
+    for i, feat in enumerate(features):
+        # sns.light_palette returns a list of RGB tuples from light to dark
+        feature_shades[feat] = sns.light_palette(base_colors[i], n_colors=4)[1:]
+        
+    # Markers for Train, Val, Test
+    split_markers = ['o', 's', '^']
+    split_names = ['Train', 'Val', 'Test']
     
     # Determine grid size
     n_pairs = len(pairs)
@@ -45,22 +59,8 @@ def plot_classification_results(results_df, metric_suffix='Balanced_Accuracy'):
         ax = axes[i]
         pair_df = results_df[results_df['Pair'] == pair]
         
-        # Connect the train/val/test points for the same feature with a light line first
-        for feat in features:
-            feat_df = pair_df[pair_df['Feature'] == feat]
-            if feat_df.empty: continue
-            row = feat_df.iloc[0]
-            train_col = f'Train_{metric_suffix}'
-            val_col = f'Val_{metric_suffix}'
-            test_col = f'Test_{metric_suffix}'
-            
-            scores = [row.get(train_col, row.get('Train_Accuracy', np.nan)), 
-                      row.get(val_col, row.get('Val_Balanced_Accuracy', np.nan)), 
-                      row.get(test_col, np.nan)]
-            ax.plot([feat, feat, feat], scores, color='gray', linestyle=':', alpha=0.5, zorder=2)
-            
-        # Plot scatters for each feature
-        for feat in features:
+        # Plot data for each feature
+        for f_idx, feat in enumerate(features):
             feat_df = pair_df[pair_df['Feature'] == feat]
             if feat_df.empty:
                 continue
@@ -70,47 +70,101 @@ def plot_classification_results(results_df, metric_suffix='Balanced_Accuracy'):
             val_col = f'Val_{metric_suffix}'
             test_col = f'Test_{metric_suffix}'
             
-            train_score = row.get(train_col, row.get('Train_Accuracy', np.nan))
-            val_score = row.get(val_col, row.get('Val_Balanced_Accuracy', np.nan))
-            test_score = row.get(test_col, np.nan)
+            scores = [
+                row.get(train_col, row.get('Train_Accuracy', np.nan)), 
+                row.get(val_col, row.get('Val_Balanced_Accuracy', np.nan)), 
+                row.get(test_col, np.nan)
+            ]
             
-            x_vals = [feat, feat, feat]
-            y_vals = [train_score, val_score, test_score]
-            c_vals = [train_color, val_color, test_color]
+            c_vals = feature_shades[feat]
+            x_center = f_idx
             
-            # Plot the points
-            for x, y, c in zip(x_vals, y_vals, c_vals):
+            # Slightly offset Train/Val/Test on the x-axis so they don't perfectly overlap
+            x_vals = [x_center - 0.15, x_center, x_center + 0.15]
+            
+            # Draw line connecting train/val/test
+            ax.plot(x_vals, scores, color=c_vals[1], linestyle='-', alpha=0.5, zorder=2)
+            
+            # Plot points
+            for x, y, c, m in zip(x_vals, scores, c_vals, split_markers):
                 if not pd.isna(y):
-                    ax.scatter(x, y, color=c, marker=feature_markers[feat], s=100, 
-                               edgecolor='k', linewidth=0.5, zorder=3)
+                    ax.scatter(x, y, color=c, marker=m, s=80, edgecolor='k', linewidth=0.5, zorder=3)
                            
-        ax.set_title(pair, fontsize=12, pad=10)
-        ax.set_ylim(-0.05, 1.05)
-        ax.set_ylabel(f'{metric_suffix.replace("_", " ")}')
-        ax.tick_params(axis='x', rotation=45)
+        # Improve the title
+        title_str = pair.replace('_vs_', ' vs. ').replace('_', ' ').title()
+        title_str = title_str.replace(' Vs. ', ' vs. ')
+        
+        # Factor out common prefix or suffix for cleaner titles
+        parts = title_str.split(' vs. ')
+        if len(parts) == 2:
+            words1 = parts[0].split()
+            words2 = parts[1].split()
+            
+            # Find common prefix
+            common_prefix = []
+            for w1, w2 in zip(words1, words2):
+                if w1 == w2:
+                    common_prefix.append(w1)
+                else:
+                    break
+                    
+            if common_prefix and len(common_prefix) < len(words1) and len(common_prefix) < len(words2):
+                prefix_str = " ".join(common_prefix)
+                if not prefix_str.endswith('s') and not prefix_str[-1].isdigit():
+                    prefix_str += 's'
+                rem1 = " ".join(words1[len(common_prefix):])
+                rem2 = " ".join(words2[len(common_prefix):])
+                title_str = f"{prefix_str}: {rem1} vs. {rem2}"
+            else:
+                # Find common suffix if no prefix
+                common_suffix = []
+                for w1, w2 in zip(reversed(words1), reversed(words2)):
+                    if w1 == w2:
+                        common_suffix.insert(0, w1)
+                    else:
+                        break
+                if common_suffix and len(common_suffix) < len(words1) and len(common_suffix) < len(words2):
+                    suffix_str = " ".join(common_suffix)
+                    if not suffix_str.endswith('s') and not suffix_str[-1].isdigit():
+                        suffix_str += 's'
+                    rem1 = " ".join(words1[:-len(common_suffix)])
+                    rem2 = " ".join(words2[:-len(common_suffix)])
+                    title_str = f"{suffix_str}: {rem1} vs. {rem2}"
+                    
+        title_str = title_str.replace('Gpcr', 'GPCR')
+        title_str = title_str.replace('Cdk', 'CDK')
+        title_str = title_str.replace('Shsp', 'sHSP')
+        title_str = title_str.replace('Alpha', r'$\alpha$')
+        title_str = title_str.replace('Beta', r'$\beta$')
+        title_str = title_str.replace('Gamma', r'$\gamma$')
+        
+        # Override for Guanine nucleotide-binding proteins for standard biological nomenclature
+        if pair == 'g_alpha_s_vs_g_alpha_i':
+            title_str = r'G Proteins: G(s) $\alpha$ vs. G(i) $\alpha$'
+            
+        ax.set_title(title_str, fontsize=14, pad=10, fontweight='bold')
+        
+        ax.set_ylim(0.2, 1.05)
+        ax.set_xlim(-0.5, len(features) - 0.5)
+        ax.set_ylabel(f'{metric_suffix.replace("_", " ")}', fontsize=13)
+        
+        # Improve xtick labels
+        ax.set_xticks(range(len(features)))
+        ax.set_xticklabels([feature_names.get(f, f) for f in features], rotation=45, ha='center', fontsize=12)
+        ax.tick_params(axis='y', labelsize=12)
         ax.grid(True, linestyle='--', alpha=0.6, zorder=1)
+        
+        # Add legend for Train/Val/Test in the bottom right corner of each subplot
+        split_handles = [
+            mlines.Line2D([], [], color='gray', marker=split_markers[k], linestyle='None', 
+                          markersize=7, label=split_names[k])
+            for k in range(3)
+        ]
+        ax.legend(handles=split_handles, loc='lower right', fontsize=11)
         
     # Hide unused subplots
     for j in range(i + 1, len(axes)):
         fig.delaxes(axes[j])
         
-    # Create custom legends
-    # Legend for Splits (Colors)
-    split_handles = [
-        mlines.Line2D([], [], color=train_color, marker='o', linestyle='None', markersize=8, label='Train'),
-        mlines.Line2D([], [], color=val_color, marker='o', linestyle='None', markersize=8, label='Val'),
-        mlines.Line2D([], [], color=test_color, marker='o', linestyle='None', markersize=8, label='Test')
-    ]
-    
-    # Legend for Features (Markers)
-    feat_handles = [
-        mlines.Line2D([], [], color='gray', marker=feature_markers[f], linestyle='None', markersize=8, label=f)
-        for f in features
-    ]
-    
-    # Add legends outside the plot
-    fig.legend(handles=split_handles, title="Split", loc='center left', bbox_to_anchor=(1.02, 0.6))
-    fig.legend(handles=feat_handles, title="Feature", loc='center left', bbox_to_anchor=(1.02, 0.4))
-    
     plt.tight_layout()
     return fig
