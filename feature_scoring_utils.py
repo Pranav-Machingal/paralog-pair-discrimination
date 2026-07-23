@@ -1,10 +1,13 @@
 import numpy as np
-from scipy.optimize import linprog
+import gurobipy as gp
+from gurobipy import GRB
+from tqdm import tqdm
 
 class FeatureScorer:
   def __init__(self, X, y):
     """
     Helper class to evaluate the characteristic function v(S) for a subset of features S.
+    Uses Gurobi with bound-modification for implicit warm-starting.
     """
     self.X = np.array(X)
     self.y = np.array(y)
@@ -22,6 +25,30 @@ class FeatureScorer:
     
     self.cache = {}
     
+    # Initialize Gurobi environment and master model
+    self.env = gp.Env(empty=True)
+    self.env.setParam('OutputFlag', 0)
+    self.env.start()
+    
+    self.m = gp.Model("LP", env=self.env)
+    
+    n, d_total = self.X.shape
+    
+    # Variables
+    self.w = self.m.addMVar(shape=d_total, lb=-GRB.INFINITY, name="w")
+    self.b = self.m.addMVar(shape=1, lb=-GRB.INFINITY, name="b")
+    self.xi = self.m.addMVar(shape=n, lb=0.0, name="xi")
+    
+    # Objective
+    c = np.zeros(n)
+    c[self.P_idx] = 1.0 / (2 * len(self.P_idx))
+    c[self.Q_idx] = 1.0 / (2 * len(self.Q_idx))
+    self.m.setObjective(c @ self.xi, GRB.MINIMIZE)
+    
+    # Constraints: y_j (X_j w + b) + xi_j >= 1
+    yX = self.y_mapped[:, np.newaxis] * self.X
+    self.m.addConstr(yX @ self.w + self.y_mapped * self.b + self.xi >= 1.0)
+    
   def _compute_tr_er(self, S_tup):
     """
     Solves the LP for class-balanced hinge loss using the features in S_tup.
@@ -29,34 +56,25 @@ class FeatureScorer:
     if len(S_tup) == 0:
       return 1.0
       
-    X_sub = self.X[:, list(S_tup)]
-    n, d = X_sub.shape
-    n_P = len(self.P_idx)
-    n_Q = len(self.Q_idx)
+    d_total = self.X.shape[1]
     
-    # Variables: w (size d), b (size 1), xi (size n)
-    c = np.zeros(d + 1 + n)
-    c[d + 1 + self.P_idx] = 1.0 / (2 * n_P)
-    c[d + 1 + self.Q_idx] = 1.0 / (2 * n_Q)
+    # Implicit warm-start: constrain unused features to strictly 0.0
+    lb = np.zeros(d_total)
+    ub = np.zeros(d_total)
+    for i in range(d_total):
+      if i in S_tup:
+        lb[i] = -GRB.INFINITY
+        ub[i] = GRB.INFINITY
+      else:
+        lb[i] = 0.0
+        ub[i] = 0.0
+        
+    self.w.lb = lb
+    self.w.ub = ub
     
-    # Constraints: -y_j * (X_j @ w + b) - xi_j <= -1
-    A_ub = np.zeros((n, d + 1 + n))
-    A_ub[:, :d] = -self.y_mapped[:, np.newaxis] * X_sub
-    A_ub[:, d] = -self.y_mapped
-    
-    # Diagonal for -xi
-    rows, cols = np.diag_indices(n)
-    A_ub[rows, d + 1 + cols] = -1.0
-    
-    b_ub = -np.ones(n)
-    
-    # Bounds: w and b are unbounded, xi >= 0
-    bounds = [(None, None)] * (d + 1) + [(0, None)] * n
-    
-    # Highs solver is extremely fast for this type of LP
-    res = linprog(c, A_ub=A_ub, b_ub=b_ub, bounds=bounds, method='highs')
-    if res.success:
-      return res.fun
+    self.m.optimize()
+    if self.m.status == GRB.OPTIMAL:
+      return self.m.ObjVal
     return 1.0
     
   def get_v(self, S):
@@ -76,7 +94,7 @@ class FeatureScorer:
     self.cache[S_tup] = val
     return val
 
-def compute_feature_scores(X, y, num_permutations=1000):
+def compute_feature_scores(X, y, num_permutations=500, random_seed=42):
   """
   Computes MCI and Shapley value (SVEA) scores for features.
   
@@ -84,18 +102,21 @@ def compute_feature_scores(X, y, num_permutations=1000):
   X (np.ndarray): Feature matrix of shape (n_samples, n_features).
   y (np.ndarray): Binary labels of shape (n_samples,).
   num_permutations (int): Number of Monte Carlo permutations.
+  random_seed (int): Random seed for reproducibility.
   
   Returns:
   tuple: (shapley_scores, mci_scores) where each is a 1D numpy array of size n_features.
   """
+  rng = np.random.default_rng(random_seed)
+    
   n_features = X.shape[1]
   scorer = FeatureScorer(X, y)
   
   shapley_scores = np.zeros(n_features)
   mci_scores = np.full(n_features, -np.inf)
   
-  for _ in range(num_permutations):
-    perm = np.random.permutation(n_features)
+  for _ in tqdm(range(num_permutations), desc="Computing SV/MCI", leave=False):
+    perm = rng.permutation(n_features)
     
     S = set()
     for i in perm:
