@@ -92,8 +92,8 @@ for group, fam1, fam2 in pairs:
   for fam in [fam1, fam2]:
     if fam not in family_data:
       print(f"  Extracting features for {fam}...")
-      train_feat = load_and_extract(group, fam, 'swissprot')
-      test_feat = load_and_extract(group, fam, 'trembl')
+      train_feat = load_and_extract(group, fam, 'train')
+      test_feat = load_and_extract(group, fam, 'test')
       if train_feat is not None and test_feat is not None:
         family_data[fam] = {'train': train_feat, 'test': test_feat}
 

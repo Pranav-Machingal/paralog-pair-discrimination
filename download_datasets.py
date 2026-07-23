@@ -3,6 +3,7 @@ import requests
 import pandas as pd
 import io
 import urllib.parse
+from sklearn.model_selection import train_test_split
 
 families = {
   'lysozyme_like': {
@@ -44,31 +45,103 @@ families = {
   }
 }
 
-base_url = 'https://rest.uniprot.org/uniprotkb/stream?fields=accession%2Csequence&format=tsv&query='
+base_url = 'https://rest.uniprot.org/uniprotkb/stream?fields=accession%2Csequence%2Corganism_name&format=tsv&query='
+
+dataset_info = []
 
 for group, proteins in families.items():
   os.makedirs(f'datasets/{group}', exist_ok=True)
   for name, query in proteins.items():
-    for reviewed in [True, False]:
-      db = 'swissprot' if reviewed else 'trembl'
-      file_path = f'datasets/{group}/{name}_{db}.csv'
+    train_path = f'datasets/{group}/{name}_train.csv'
+    test_path = f'datasets/{group}/{name}_test.csv'
       
-      if os.path.exists(file_path):
-        print(f"Skipping {name} ({db}) as it already exists")
-        continue
-        
-      full_query = f'({query}) AND (reviewed:{"true" if reviewed else "false"})'
-      encoded_query = urllib.parse.quote(full_query)
-      url = base_url + encoded_query
+    sp_query = f'({query}) AND (reviewed:true)'
+    sp_url = base_url + urllib.parse.quote(sp_query)
+    
+    print(f"Downloading SwissProt for {name}...")
+    try:
+      sp_tsv = requests.get(sp_url).text
+      if not sp_tsv.strip():
+        print(f"No SwissProt data for {name}")
+        df_sp = pd.DataFrame()
+      else:
+        df_sp = pd.read_csv(io.StringIO(sp_tsv), sep='\t')
+    except Exception as e:
+      print(f"Failed to download SwissProt for {name}: {e}")
+      continue
+
+    if len(df_sp) == 0:
+      print(f"Skipping {name} due to empty SwissProt dataset")
+      continue
       
-      try:
-        all_tsv = requests.get(url).text
-        if not all_tsv.strip():
-          print(f"No data for {name} in {db}")
-          continue
-        
-        df = pd.read_csv(io.StringIO(all_tsv), sep='\t')
-        df.to_csv(file_path)
-        print(f"Saved {name} ({db}) to {file_path} - {len(df)} records")
-      except Exception as e:
-        print(f"Failed to process {name} ({db}): {e}")
+    df_sp = df_sp.dropna(subset=['Sequence'])
+    seq_lengths = df_sp['Sequence'].str.len()
+    mean_len = seq_lengths.mean()
+    std_len = seq_lengths.std()
+    
+    if pd.isna(std_len):
+      std_len = 0.0
+      
+    lower_bound = mean_len - 3 * std_len
+    upper_bound = mean_len + 3 * std_len
+    
+    tr_query = f'({query}) AND (reviewed:false)'
+    tr_url = base_url + urllib.parse.quote(tr_query)
+    
+    print(f"Downloading TrEMBL for {name}...")
+    try:
+      tr_tsv = requests.get(tr_url).text
+      if not tr_tsv.strip():
+        print(f"No TrEMBL data for {name}")
+        df_tr = pd.DataFrame()
+      else:
+        df_tr = pd.read_csv(io.StringIO(tr_tsv), sep='\t')
+    except Exception as e:
+      print(f"Failed to download TrEMBL for {name}: {e}")
+      df_tr = pd.DataFrame()
+      
+    if len(df_tr) > 0:
+      df_tr = df_tr.dropna(subset=['Sequence'])
+      
+    df_all = pd.concat([df_sp, df_tr], ignore_index=True)
+    if len(df_all) == 0:
+      print(f"No data for {name} after combining")
+      continue
+      
+    lengths = df_all['Sequence'].str.len()
+    df_filtered = df_all[(lengths >= lower_bound) & (lengths <= upper_bound)]
+    df_filtered = df_filtered.drop_duplicates(subset=['Sequence'])
+    
+    if len(df_filtered) == 0:
+      print(f"No data for {name} after filtering")
+      continue
+      
+    if len(df_filtered) > 1:
+      df_train, df_test = train_test_split(df_filtered, test_size=0.2, random_state=42, shuffle=True)
+    else:
+      df_train = df_filtered
+      df_test = pd.DataFrame(columns=df_filtered.columns)
+      
+    df_train.to_csv(train_path, index=False)
+    df_test.to_csv(test_path, index=False)
+    
+    org_col = next((col for col in df_filtered.columns if 'Organism' in col), None)
+    num_organisms = df_filtered[org_col].nunique() if org_col else 0
+    
+    dataset_info.append({
+      'Family': name,
+      'Group': group,
+      'SwissProt_Count': len(df_sp),
+      'TrEMBL_Count': len(df_tr),
+      'Num_Organisms': num_organisms,
+      'Train_Count': len(df_train),
+      'Test_Count': len(df_test),
+      'Mean_Seq_Length': lengths.mean(),
+      'Std_Seq_Length': lengths.std() if not pd.isna(lengths.std()) else 0.0
+    })
+    
+    print(f"Saved {name}: {len(df_train)} train, {len(df_test)} test records")
+
+info_df = pd.DataFrame(dataset_info)
+info_df.to_csv('datasets/dataset_info.csv', index=False)
+print("Saved dataset_info.csv")
