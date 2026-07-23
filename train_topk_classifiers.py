@@ -15,16 +15,17 @@ import feature_utils
 
 warnings.filterwarnings("ignore", category=ConvergenceWarning)
 
-parser = argparse.ArgumentParser(description="Train SVM classifiers using Top-K MCI features")
+parser = argparse.ArgumentParser(description="Train SVM classifiers using Top-K MCI/SV features")
 parser.add_argument('--features', nargs='+', default=['aac'], help='Features to train on (e.g. aac)')
 parser.add_argument('--k', type=int, default=10, help='Number of top features to use')
+parser.add_argument('--metric', type=str, choices=['mci', 'sv'], default='mci', help='Which metric to rank features by')
 parser.add_argument('--redo', action='store_true', help='Redo all training even if already computed')
 args = parser.parse_args()
 
 os.makedirs('saved_classifiers_topk', exist_ok=True)
 os.makedirs('saved_results', exist_ok=True)
 
-results_file = 'saved_results/topk_mci_results.csv'
+results_file = f'saved_results/topk_{args.metric}_results.csv'
 scores_file = 'saved_results/feature_importance_scores.csv'
 
 if not os.path.exists(scores_file):
@@ -123,7 +124,8 @@ for feat_name in args.features:
     
     # If the feature has fewer dimensions than k, use all available
     k_actual = min(args.k, len(pair_feat_scores))
-    topk_idx = pair_feat_scores.nlargest(k_actual, 'MCI_Score')['Feature_Idx'].values
+    sort_col = 'MCI_Score' if args.metric == 'mci' else 'Shapley_Score'
+    topk_idx = pair_feat_scores.nlargest(k_actual, sort_col)['Feature_Idx'].values
     
     X_train_1 = load_and_extract(group_name, fam1, 'train', feat_name)
     X_train_2 = load_and_extract(group_name, fam2, 'train', feat_name)
@@ -145,7 +147,7 @@ for feat_name in args.features:
     X_test = np.vstack([X_test_1, X_test_2])
     y_test = np.concatenate([np.zeros(len(X_test_1)), np.ones(len(X_test_2))])
     
-    print(f"Training top-{k_actual} {feat_name} for {pair_name}...")
+    print(f"Training top-{k_actual} {args.metric.upper()} {feat_name} for {pair_name}...")
     
     clf = make_pipeline(
       StandardScaler(),
@@ -175,7 +177,7 @@ for feat_name in args.features:
     
     pair_dir = f'saved_classifiers_topk/{pair_name}'
     os.makedirs(pair_dir, exist_ok=True)
-    model_path = f'{pair_dir}/{feat_name}_top{k_actual}.pkl'
+    model_path = f'{pair_dir}/{feat_name}_{args.metric}_top{k_actual}.pkl'
     joblib.dump(best_clf, model_path)
     
     existing_results = [r for r in existing_results if not (r['Pair'] == pair_name and r['Feature'] == feat_name and r['K'] == args.k)]
