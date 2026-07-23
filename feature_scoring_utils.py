@@ -2,9 +2,11 @@ import numpy as np
 import gurobipy as gp
 from gurobipy import GRB
 from tqdm import tqdm
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 class FeatureScorer:
-  def __init__(self, X, y):
+  def __init__(self, X, y, shared_cache=None):
     """
     Helper class to evaluate the characteristic function v(S) for a subset of features S.
     Uses Gurobi with bound-modification for implicit warm-starting.
@@ -23,11 +25,12 @@ class FeatureScorer:
     self.P_idx = np.where(self.y_mapped == 1)[0]
     self.Q_idx = np.where(self.y_mapped == -1)[0]
     
-    self.cache = {}
+    self.cache = shared_cache if shared_cache is not None else {}
     
     # Initialize Gurobi environment and master model
     self.env = gp.Env(empty=True)
     self.env.setParam('OutputFlag', 0)
+    self.env.setParam('Threads', 1)  # Force 1 thread per model to avoid oversubscription
     self.env.start()
     
     self.m = gp.Model("LP", env=self.env)
@@ -96,27 +99,27 @@ class FeatureScorer:
 
 def compute_feature_scores(X, y, num_permutations=500, random_seed=42):
   """
-  Computes MCI and Shapley value (SVEA) scores for features.
-  
-  Parameters:
-  X (np.ndarray): Feature matrix of shape (n_samples, n_features).
-  y (np.ndarray): Binary labels of shape (n_samples,).
-  num_permutations (int): Number of Monte Carlo permutations.
-  random_seed (int): Random seed for reproducibility.
-  
-  Returns:
-  tuple: (shapley_scores, mci_scores) where each is a 1D numpy array of size n_features.
+  Computes MCI and Shapley value (SVEA) scores for features using parallel Gurobi solvers.
   """
   rng = np.random.default_rng(random_seed)
-    
   n_features = X.shape[1]
-  scorer = FeatureScorer(X, y)
+  
+  # Generate all permutations upfront to ensure precise reproducibility
+  perms = [rng.permutation(n_features) for _ in range(num_permutations)]
   
   shapley_scores = np.zeros(n_features)
   mci_scores = np.full(n_features, -np.inf)
   
-  for _ in tqdm(range(num_permutations), desc="Computing SV/MCI", leave=False):
-    perm = rng.permutation(n_features)
+  shared_cache = {}
+  thread_local = threading.local()
+  
+  def _process_perm(perm):
+    if not hasattr(thread_local, "scorer"):
+      thread_local.scorer = FeatureScorer(X, y, shared_cache)
+    scorer = thread_local.scorer
+    
+    sh_c = np.zeros(n_features)
+    mc_c = np.full(n_features, -np.inf)
     
     S = set()
     for i in perm:
@@ -126,16 +129,22 @@ def compute_feature_scores(X, y, num_permutations=500, random_seed=42):
       S_with_i.add(i)
       v_S_i = scorer.get_v(S_with_i)
       
-      marg_contrib = v_S_i - v_S
+      marg = v_S_i - v_S
+      sh_c[i] = marg
+      mc_c[i] = marg
       
-      # Accumulate for Shapley
-      shapley_scores[i] += marg_contrib
-      
-      # Track max marginal contribution for MCI
-      if marg_contrib > mci_scores[i]:
-        mci_scores[i] = marg_contrib
-        
       S = S_with_i
+      
+    return sh_c, mc_c
+    
+  # Execute concurrently with 10 workers
+  with ThreadPoolExecutor(max_workers=10) as executor:
+    futures = [executor.submit(_process_perm, p) for p in perms]
+    
+    for fut in tqdm(as_completed(futures), total=num_permutations, desc="Computing SV/MCI", leave=False):
+      sh_c, mc_c = fut.result()
+      shapley_scores += sh_c
+      mci_scores = np.maximum(mci_scores, mc_c)
       
   shapley_scores /= num_permutations
   
