@@ -97,7 +97,7 @@ class FeatureScorer:
     self.cache[S_tup] = val
     return val
 
-def compute_feature_scores(X, y, num_permutations=500, random_seed=42):
+def compute_feature_scores(X, y, num_permutations=500, random_seed=42, num_workers=10):
   """
   Computes MCI and Shapley value (SVEA) scores for features using parallel Gurobi solvers.
   """
@@ -137,8 +137,8 @@ def compute_feature_scores(X, y, num_permutations=500, random_seed=42):
       
     return sh_c, mc_c
     
-  # Execute concurrently with 10 workers
-  with ThreadPoolExecutor(max_workers=10) as executor:
+  # Execute concurrently with num_workers
+  with ThreadPoolExecutor(max_workers=num_workers) as executor:
     futures = [executor.submit(_process_perm, p) for p in perms]
     
     for fut in tqdm(as_completed(futures), total=num_permutations, desc="Computing SV/MCI", leave=False):
@@ -150,7 +150,7 @@ def compute_feature_scores(X, y, num_permutations=500, random_seed=42):
   
   return shapley_scores, mci_scores
 
-def compute_aa_scores(X, y, num_permutations=500, random_seed=42):
+def compute_aa_scores(X, y, num_permutations=500, random_seed=42, num_workers=10):
   """
   Computes amino-acid wise MCI and Shapley value (SVEA) scores for 2-OAAC features.
   The underlying features X must have dimension 400.
@@ -204,8 +204,8 @@ def compute_aa_scores(X, y, num_permutations=500, random_seed=42):
       
     return sh_c, mc_c
     
-  # Execute concurrently with 10 workers
-  with ThreadPoolExecutor(max_workers=10) as executor:
+  # Execute concurrently with num_workers
+  with ThreadPoolExecutor(max_workers=num_workers) as executor:
     futures = [executor.submit(_process_perm, p) for p in perms]
     
     for fut in tqdm(as_completed(futures), total=num_permutations, desc="Computing SV/MCI", leave=False):
