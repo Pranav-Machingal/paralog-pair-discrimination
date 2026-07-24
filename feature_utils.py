@@ -1,5 +1,7 @@
 import numpy as np
 
+STANDARD_AMINO_ACIDS = 'ACDEFGHIKLMNPQRSTVWY'
+
 def get_aac_features(sequence: str) -> np.ndarray:
   """
   Calculates the Amino Acid Composition (AAC) features for a given protein sequence.
@@ -20,10 +22,9 @@ def get_aac_features(sequence: str) -> np.ndarray:
   arr = np.frombuffer(sequence.encode('ascii'), dtype=np.uint8)
   counts = np.bincount(arr, minlength=256)
   
-  standard_amino_acids = 'ACDEFGHIKLMNPQRSTVWY'
   aac_vector = []
   
-  for aa in standard_amino_acids:
+  for aa in STANDARD_AMINO_ACIDS:
     count = counts[ord(aa)]
     aac_vector.append(count / length)
     
@@ -41,7 +42,6 @@ def get_4group_composition(sequence: str) -> np.ndarray:
     - Negatively Charged / Acidic
   """
   aac_vector = get_aac_features(sequence)
-  standard_amino_acids = 'ACDEFGHIKLMNPQRSTVWY'
   
   groups = [
     'AVLIPFWM',  # Nonpolar
@@ -52,7 +52,7 @@ def get_4group_composition(sequence: str) -> np.ndarray:
   
   vector = []
   for group in groups:
-    group_sum = sum(aac_vector[standard_amino_acids.index(aa)] for aa in group)
+    group_sum = sum(aac_vector[STANDARD_AMINO_ACIDS.index(aa)] for aa in group)
     vector.append(group_sum)
     
   return np.array(vector)
@@ -71,7 +71,6 @@ def get_6group_composition(sequence: str) -> np.ndarray:
     - Basic
   """
   aac_vector = get_aac_features(sequence)
-  standard_amino_acids = 'ACDEFGHIKLMNPQRSTVWY'
   
   groups = [
     'GAVLIP',  # Aliphatic
@@ -84,7 +83,7 @@ def get_6group_composition(sequence: str) -> np.ndarray:
   
   vector = []
   for group in groups:
-    group_sum = sum(aac_vector[standard_amino_acids.index(aa)] for aa in group)
+    group_sum = sum(aac_vector[STANDARD_AMINO_ACIDS.index(aa)] for aa in group)
     vector.append(group_sum)
     
   return np.array(vector)
@@ -104,7 +103,6 @@ def get_dayhoff_composition(sequence: str) -> np.ndarray:
     - Aromatic: F, Y, W
   """
   aac_vector = get_aac_features(sequence)
-  standard_amino_acids = 'ACDEFGHIKLMNPQRSTVWY'
   
   groups = [
     'C',
@@ -117,7 +115,7 @@ def get_dayhoff_composition(sequence: str) -> np.ndarray:
   
   vector = []
   for group in groups:
-    group_sum = sum(aac_vector[standard_amino_acids.index(aa)] for aa in group)
+    group_sum = sum(aac_vector[STANDARD_AMINO_ACIDS.index(aa)] for aa in group)
     vector.append(group_sum)
     
   return np.array(vector)
@@ -137,7 +135,6 @@ def get_conjoint_triad_composition(sequence: str) -> np.ndarray:
     - Group 7: C
   """
   aac_vector = get_aac_features(sequence)
-  standard_amino_acids = 'ACDEFGHIKLMNPQRSTVWY'
   
   groups = [
     'AGV',
@@ -151,7 +148,7 @@ def get_conjoint_triad_composition(sequence: str) -> np.ndarray:
   
   vector = []
   for group in groups:
-    group_sum = sum(aac_vector[standard_amino_acids.index(aa)] for aa in group)
+    group_sum = sum(aac_vector[STANDARD_AMINO_ACIDS.index(aa)] for aa in group)
     vector.append(group_sum)
     
   return np.array(vector)
@@ -173,7 +170,6 @@ def get_taylor_composition(sequence: str) -> np.ndarray:
     - Negative
   """
   aac_vector = get_aac_features(sequence)
-  standard_amino_acids = 'ACDEFGHIKLMNPQRSTVWY'
   
   groups = [
     'VILFYWMACTHK',  # Hydrophobic
@@ -189,7 +185,7 @@ def get_taylor_composition(sequence: str) -> np.ndarray:
   
   vector = []
   for group in groups:
-    group_sum = sum(aac_vector[standard_amino_acids.index(aa)] for aa in group)
+    group_sum = sum(aac_vector[STANDARD_AMINO_ACIDS.index(aa)] for aa in group)
     vector.append(group_sum)
     
   return np.array(vector)
@@ -207,7 +203,6 @@ def get_multilabel_property_composition(sequence: str) -> np.ndarray:
     - Disulfide Bond Capable
   """
   aac_vector = get_aac_features(sequence)
-  standard_amino_acids = 'ACDEFGHIKLMNPQRSTVWY'
   
   groups = [
     'STYNQWKRH',     # Hydrogen Bond Donor
@@ -218,7 +213,42 @@ def get_multilabel_property_composition(sequence: str) -> np.ndarray:
   
   vector = []
   for group in groups:
-    group_sum = sum(aac_vector[standard_amino_acids.index(aa)] for aa in group)
+    group_sum = sum(aac_vector[STANDARD_AMINO_ACIDS.index(aa)] for aa in group)
     vector.append(group_sum)
     
   return np.array(vector)
+
+def get_oaac_features(sequence: str, k: int = 2, flatten: bool = True, normalize: bool = True) -> np.ndarray:
+  """
+  Computes the k-ordered amino acid composition (k-OAAC).
+  For k=1 computes the standard AAC features.
+  
+  Parameters:
+    sequence: Protein sequence string
+    k: Order of the composition (default 2 for 2-OAAC)
+    flatten: If True, returns a 1D vector (length 20^k). If False, returns a k-dimensional array (20, 20, ...).
+    normalize: If True, divides the counts by the total number of k-combinations.
+  """
+  AA_vals = {aa: idx for idx, aa in enumerate(STANDARD_AMINO_ACIDS)}
+  
+  feat_list = [np.zeros((len(STANDARD_AMINO_ACIDS),)*(i+1)) for i in range(k)]
+  
+  for AA in sequence:
+    if AA in AA_vals:
+      idx = AA_vals[AA]
+      # Update higher order compositions first using the ... (Ellipsis) slice
+      for i in range(k-1, 0, -1):
+        feat_list[i][..., idx] += feat_list[i-1]
+      # Update 1-OAAC (AAC)
+      feat_list[0][idx] += 1
+      
+  res = feat_list[-1]
+  
+  if normalize:
+    total = res.sum()
+    if total > 0:
+      res = res / total
+      
+  if flatten:
+    return res.flatten()
+  return res
