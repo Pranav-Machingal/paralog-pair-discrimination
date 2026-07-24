@@ -222,9 +222,21 @@ for group, proteins in families.items():
       print(f"No data for {name} after filtering")
       continue
       
-    # 7. Split dataset into 80% Train / 20% Test, shuffling randomly
+    # Extract organism column for grouped splitting and summary
+    org_col = next((col for col in df_filtered.columns if 'Organism' in col), None)
+    num_organisms = df_filtered[org_col].nunique() if org_col else 0
+    
+    # 7. Split dataset into 80% Train / 20% Test, preventing organism overlap between train and test
     if len(df_filtered) > 1:
-      df_train, df_test = train_test_split(df_filtered, test_size=0.2, random_state=42, shuffle=True)
+      if org_col is not None and num_organisms > 1:
+        from sklearn.model_selection import GroupShuffleSplit
+        gss = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
+        groups = df_filtered[org_col].fillna('Unknown')
+        train_idx, test_idx = next(gss.split(df_filtered, groups=groups))
+        df_train = df_filtered.iloc[train_idx]
+        df_test = df_filtered.iloc[test_idx]
+      else:
+        df_train, df_test = train_test_split(df_filtered, test_size=0.2, random_state=42, shuffle=True)
     else:
       # If only 1 record remains, put it in train and leave test empty
       df_train = df_filtered
@@ -233,10 +245,6 @@ for group, proteins in families.items():
     # Save the splits to disk
     df_train.to_csv(train_path, index=False)
     df_test.to_csv(test_path, index=False)
-    
-    # Extract unique organism counts for the summary (handles both 'Organism' and 'Organism (ID)' columns)
-    org_col = next((col for col in df_filtered.columns if 'Organism' in col), None)
-    num_organisms = df_filtered[org_col].nunique() if org_col else 0
     
     final_lengths = df_filtered['Sequence'].str.len()
     sp_final_count = len(df_filtered[df_filtered['Source'] == 'SwissProt']) if 'Source' in df_filtered.columns else 0
