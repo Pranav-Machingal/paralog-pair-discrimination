@@ -149,3 +149,70 @@ def compute_feature_scores(X, y, num_permutations=500, random_seed=42):
   shapley_scores /= num_permutations
   
   return shapley_scores, mci_scores
+
+def compute_aa_scores(X, y, num_permutations=500, random_seed=42):
+  """
+  Computes amino-acid wise MCI and Shapley value (SVEA) scores for 2-OAAC features.
+  The underlying features X must have dimension 400.
+  """
+  rng = np.random.default_rng(random_seed)
+  n_aa = 20
+  
+  if X.shape[1] != 400:
+    raise ValueError("X must have 400 dimensions for 2-OAAC features.")
+    
+  # Generate all permutations upfront
+  perms = [rng.permutation(n_aa) for _ in range(num_permutations)]
+  
+  shapley_scores = np.zeros(n_aa)
+  mci_scores = np.full(n_aa, -np.inf)
+  
+  shared_cache = {}
+  thread_local = threading.local()
+  
+  def _process_perm(perm):
+    if not hasattr(thread_local, "scorer"):
+      thread_local.scorer = FeatureScorer(X, y, shared_cache)
+    scorer = thread_local.scorer
+    
+    sh_c = np.zeros(n_aa)
+    mc_c = np.full(n_aa, -np.inf)
+    
+    S_aa = set()
+    S_features = set()
+    
+    for aa in perm:
+      v_S = scorer.get_v(S_features)
+      
+      S_aa_new = S_aa.copy()
+      S_aa_new.add(aa)
+      
+      # generate all g(S_aa_new)
+      S_features_new = set()
+      for i in S_aa_new:
+        for j in S_aa_new:
+          S_features_new.add(i * 20 + j)
+          
+      v_S_i = scorer.get_v(S_features_new)
+      
+      marg = v_S_i - v_S
+      sh_c[aa] = marg
+      mc_c[aa] = marg
+      
+      S_aa = S_aa_new
+      S_features = S_features_new
+      
+    return sh_c, mc_c
+    
+  # Execute concurrently with 10 workers
+  with ThreadPoolExecutor(max_workers=10) as executor:
+    futures = [executor.submit(_process_perm, p) for p in perms]
+    
+    for fut in tqdm(as_completed(futures), total=num_permutations, desc="Computing SV/MCI", leave=False):
+      sh_c, mc_c = fut.result()
+      shapley_scores += sh_c
+      mci_scores = np.maximum(mci_scores, mc_c)
+      
+  shapley_scores /= num_permutations
+  
+  return shapley_scores, mci_scores
