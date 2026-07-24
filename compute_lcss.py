@@ -6,6 +6,7 @@ from numba import prange
 import time
 import pickle
 from itertools import combinations
+from tqdm import tqdm
 
 # Setup Numba functions
 @numba.njit
@@ -159,8 +160,9 @@ def main():
   # In-memory cache for max LCSS scores so we don't recalculate for families that appear in multiple pairs
   family_max_cache = {}
   
-  for pair in pairs:
-    print(f"\nProcessing {pair}...")
+  pbar = tqdm(pairs, desc="Processing Paralog Pairs")
+  for pair in pbar:
+    tqdm.write(f"\nProcessing {pair}...")
     fam1, fam2, group = pair_map[pair]
     
     train1, test1 = load_seqs(group, fam1)
@@ -171,60 +173,60 @@ def main():
     
     # 1. Within-class scores
     if fam1 not in within_class_scores:
-      print(f"  Within-class LCSS for {fam1} ({len(all_fam1)} seqs)...")
+      tqdm.write(f"  Within-class LCSS for {fam1} ({len(all_fam1)} seqs)...")
       within_class_scores[fam1] = pairwise_lcss_same(to_byte_list(all_fam1))
       with open('saved_results/lcss/within_class.pkl', 'wb') as f:
         pickle.dump(within_class_scores, f)
     else:
-      print(f"  Skipping within-class LCSS for {fam1} (already computed)")
+      tqdm.write(f"  Skipping within-class LCSS for {fam1} (already computed)")
       
     if fam2 not in within_class_scores:
-      print(f"  Within-class LCSS for {fam2} ({len(all_fam2)} seqs)...")
+      tqdm.write(f"  Within-class LCSS for {fam2} ({len(all_fam2)} seqs)...")
       within_class_scores[fam2] = pairwise_lcss_same(to_byte_list(all_fam2))
       with open('saved_results/lcss/within_class.pkl', 'wb') as f:
         pickle.dump(within_class_scores, f)
     else:
-      print(f"  Skipping within-class LCSS for {fam2} (already computed)")
+      tqdm.write(f"  Skipping within-class LCSS for {fam2} (already computed)")
       
     # 2. Inter-class scores
     if pair not in inter_class_scores:
-      print(f"  Inter-class LCSS for {pair} ({len(all_fam1)} x {len(all_fam2)})...")
+      tqdm.write(f"  Inter-class LCSS for {pair} ({len(all_fam1)} x {len(all_fam2)})...")
       inter_class_scores[pair] = pairwise_lcss_diff(to_byte_list(all_fam1), to_byte_list(all_fam2))
       with open('saved_results/lcss/inter_class.pkl', 'wb') as f:
         pickle.dump(inter_class_scores, f)
     else:
-      print(f"  Skipping inter-class LCSS for {pair} (already computed)")
+      tqdm.write(f"  Skipping inter-class LCSS for {pair} (already computed)")
       
     # 3. Max LCSS for Test vs Train
     updated_csv = False
     
     if (pair, fam1) not in computed_max_pairs and len(test1) > 0 and len(train1) > 0:
       if fam1 not in family_max_cache:
-        print(f"  Computing Max LCSS Test vs Train for {fam1}...")
+        tqdm.write(f"  Computing Max LCSS Test vs Train for {fam1}...")
         family_max_cache[fam1] = max_lcss_test_vs_train(to_byte_list(test1), to_byte_list(train1))
       else:
-        print(f"  Using cached Max LCSS Test vs Train for {fam1}...")
+        tqdm.write(f"  Using cached Max LCSS Test vs Train for {fam1}...")
         
       for s in family_max_cache[fam1]:
         max_test_train_records.append({'Pair': pair, 'Family': fam1, 'Max_Train_LCSS': s})
       computed_max_pairs.add((pair, fam1))
       updated_csv = True
     elif (pair, fam1) in computed_max_pairs:
-      print(f"  Skipping Max LCSS for {(pair, fam1)} (already computed)")
+      tqdm.write(f"  Skipping Max LCSS for {(pair, fam1)} (already computed)")
       
     if (pair, fam2) not in computed_max_pairs and len(test2) > 0 and len(train2) > 0:
       if fam2 not in family_max_cache:
-        print(f"  Computing Max LCSS Test vs Train for {fam2}...")
+        tqdm.write(f"  Computing Max LCSS Test vs Train for {fam2}...")
         family_max_cache[fam2] = max_lcss_test_vs_train(to_byte_list(test2), to_byte_list(train2))
       else:
-        print(f"  Using cached Max LCSS Test vs Train for {fam2}...")
+        tqdm.write(f"  Using cached Max LCSS Test vs Train for {fam2}...")
         
       for s in family_max_cache[fam2]:
         max_test_train_records.append({'Pair': pair, 'Family': fam2, 'Max_Train_LCSS': s})
       computed_max_pairs.add((pair, fam2))
       updated_csv = True
     elif (pair, fam2) in computed_max_pairs:
-      print(f"  Skipping Max LCSS for {(pair, fam2)} (already computed)")
+      tqdm.write(f"  Skipping Max LCSS for {(pair, fam2)} (already computed)")
         
     if updated_csv:
       df_max = pd.DataFrame(max_test_train_records)
