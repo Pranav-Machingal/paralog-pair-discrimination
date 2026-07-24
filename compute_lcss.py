@@ -134,9 +134,30 @@ def main():
   
   os.makedirs('saved_results/lcss', exist_ok=True)
   
-  max_test_train_records = []
-  within_class_scores = {}
-  inter_class_scores = {}
+  # Load precomputed data structures
+  if os.path.exists('saved_results/lcss/within_class.pkl'):
+    with open('saved_results/lcss/within_class.pkl', 'rb') as f:
+      within_class_scores = pickle.load(f)
+  else:
+    within_class_scores = {}
+    
+  if os.path.exists('saved_results/lcss/inter_class.pkl'):
+    with open('saved_results/lcss/inter_class.pkl', 'rb') as f:
+      inter_class_scores = pickle.load(f)
+  else:
+    inter_class_scores = {}
+    
+  csv_file = 'saved_results/lcss/max_test_vs_train.csv'
+  if os.path.exists(csv_file):
+    df_max = pd.read_csv(csv_file)
+    max_test_train_records = df_max.to_dict('records')
+    computed_max_pairs = set((r['Pair'], r['Family']) for r in max_test_train_records)
+  else:
+    max_test_train_records = []
+    computed_max_pairs = set()
+    
+  # In-memory cache for max LCSS scores so we don't recalculate for families that appear in multiple pairs
+  family_max_cache = {}
   
   for pair in pairs:
     print(f"\nProcessing {pair}...")
@@ -147,43 +168,67 @@ def main():
     
     all_fam1 = train1 + test1
     all_fam2 = train2 + test2
-    all_train = train1 + train2
     
-    b_fam1 = to_byte_list(all_fam1)
-    b_fam2 = to_byte_list(all_fam2)
-    
+    # 1. Within-class scores
     if fam1 not in within_class_scores:
       print(f"  Within-class LCSS for {fam1} ({len(all_fam1)} seqs)...")
-      within_class_scores[fam1] = pairwise_lcss_same(b_fam1)
+      within_class_scores[fam1] = pairwise_lcss_same(to_byte_list(all_fam1))
+      with open('saved_results/lcss/within_class.pkl', 'wb') as f:
+        pickle.dump(within_class_scores, f)
+    else:
+      print(f"  Skipping within-class LCSS for {fam1} (already computed)")
+      
     if fam2 not in within_class_scores:
       print(f"  Within-class LCSS for {fam2} ({len(all_fam2)} seqs)...")
-      within_class_scores[fam2] = pairwise_lcss_same(b_fam2)
+      within_class_scores[fam2] = pairwise_lcss_same(to_byte_list(all_fam2))
+      with open('saved_results/lcss/within_class.pkl', 'wb') as f:
+        pickle.dump(within_class_scores, f)
+    else:
+      print(f"  Skipping within-class LCSS for {fam2} (already computed)")
       
+    # 2. Inter-class scores
     if pair not in inter_class_scores:
       print(f"  Inter-class LCSS for {pair} ({len(all_fam1)} x {len(all_fam2)})...")
-      inter_class_scores[pair] = pairwise_lcss_diff(b_fam1, b_fam2)
+      inter_class_scores[pair] = pairwise_lcss_diff(to_byte_list(all_fam1), to_byte_list(all_fam2))
+      with open('saved_results/lcss/inter_class.pkl', 'wb') as f:
+        pickle.dump(inter_class_scores, f)
+    else:
+      print(f"  Skipping inter-class LCSS for {pair} (already computed)")
       
-    print("  Max LCSS for Test vs Train...")
-    b_train = to_byte_list(all_train)
+    # 3. Max LCSS for Test vs Train
+    updated_csv = False
     
-    if len(test1) > 0:
-      scores_test1 = max_lcss_test_vs_train(to_byte_list(test1), b_train)
-      for s in scores_test1:
-        max_test_train_records.append({'Pair': pair, 'Family': fam1, 'Max_Train_LCSS': s})
+    if (pair, fam1) not in computed_max_pairs and len(test1) > 0 and len(train1) > 0:
+      if fam1 not in family_max_cache:
+        print(f"  Computing Max LCSS Test vs Train for {fam1}...")
+        family_max_cache[fam1] = max_lcss_test_vs_train(to_byte_list(test1), to_byte_list(train1))
+      else:
+        print(f"  Using cached Max LCSS Test vs Train for {fam1}...")
         
-    if len(test2) > 0:
-      scores_test2 = max_lcss_test_vs_train(to_byte_list(test2), b_train)
-      for s in scores_test2:
-        max_test_train_records.append({'Pair': pair, 'Family': fam2, 'Max_Train_LCSS': s})
-
-  df_max = pd.DataFrame(max_test_train_records)
-  df_max.to_csv('saved_results/lcss/max_test_vs_train.csv', index=False)
-  
-  with open('saved_results/lcss/within_class.pkl', 'wb') as f:
-    pickle.dump(within_class_scores, f)
+      for s in family_max_cache[fam1]:
+        max_test_train_records.append({'Pair': pair, 'Family': fam1, 'Max_Train_LCSS': s})
+      computed_max_pairs.add((pair, fam1))
+      updated_csv = True
+    elif (pair, fam1) in computed_max_pairs:
+      print(f"  Skipping Max LCSS for {(pair, fam1)} (already computed)")
       
-  with open('saved_results/lcss/inter_class.pkl', 'wb') as f:
-    pickle.dump(inter_class_scores, f)
+    if (pair, fam2) not in computed_max_pairs and len(test2) > 0 and len(train2) > 0:
+      if fam2 not in family_max_cache:
+        print(f"  Computing Max LCSS Test vs Train for {fam2}...")
+        family_max_cache[fam2] = max_lcss_test_vs_train(to_byte_list(test2), to_byte_list(train2))
+      else:
+        print(f"  Using cached Max LCSS Test vs Train for {fam2}...")
+        
+      for s in family_max_cache[fam2]:
+        max_test_train_records.append({'Pair': pair, 'Family': fam2, 'Max_Train_LCSS': s})
+      computed_max_pairs.add((pair, fam2))
+      updated_csv = True
+    elif (pair, fam2) in computed_max_pairs:
+      print(f"  Skipping Max LCSS for {(pair, fam2)} (already computed)")
+        
+    if updated_csv:
+      df_max = pd.DataFrame(max_test_train_records)
+      df_max.to_csv(csv_file, index=False)
       
   print("\nDone! All LCSS results saved to saved_results/lcss/")
 
