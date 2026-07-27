@@ -17,10 +17,10 @@ warnings.filterwarnings("ignore", category=ConvergenceWarning)
 
 parser = argparse.ArgumentParser(description="Train SVM classifiers for paralog pairs using 2OAAC features")
 parser.add_argument('--redo', action='store_true', help='Redo all training even if already computed')
-  args = parser.parse_args()
+args = parser.parse_args()
 
-  dataset_dir = 'datasets'
-  results_dir = 'saved_results'
+dataset_dir = 'datasets'
+results_dir = 'saved_results'
 
 
 # Create output dirs

@@ -28,10 +28,10 @@ compile_numba_functions()
 parser = argparse.ArgumentParser(description="Download UniProt protein datasets.")
 parser.add_argument('--redo', action='store_true', help='Force redownload of all datasets')
 parser.add_argument('--workers', type=int, default=None, help='Number of Numba worker threads to use (default: all available)')
-  args = parser.parse_args()
+args = parser.parse_args()
 
-  dataset_dir = 'datasets'
-  results_dir = 'saved_results'
+dataset_dir = 'datasets'
+results_dir = 'saved_results'
 
 
 if args.workers is not None:

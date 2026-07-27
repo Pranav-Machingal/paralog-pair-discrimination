@@ -12,7 +12,7 @@ from lcss_utils import pairwise_lcss_diff, to_byte_list, compile_numba_functions
 def main():
   parser = argparse.ArgumentParser(description="Compute inter-class LCSS scores.")
   parser.add_argument('--workers', type=int, default=None, help='Number of Numba worker threads to use (default: all available)')
-    args = parser.parse_args()
+  args = parser.parse_args()
 
   dataset_dir = 'datasets'
   results_dir = 'saved_results'

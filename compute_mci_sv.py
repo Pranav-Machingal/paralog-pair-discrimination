@@ -16,10 +16,10 @@ parser.add_argument('--redo', action='store_true', help='Recompute even if alrea
 parser.add_argument('--permutations', type=int, default=500, help='Number of permutations for SVEA (default: 500)')
 parser.add_argument('--seed', type=int, default=42, help='Random seed for reproducibility')
 parser.add_argument('--workers', type=int, default=10, help='Number of parallel workers for Gurobi (default: 10)')
-  args = parser.parse_args()
+args = parser.parse_args()
 
-  dataset_dir = 'datasets'
-  results_dir = 'saved_results'
+dataset_dir = 'datasets'
+results_dir = 'saved_results'
 
 
 np.random.seed(args.seed)

@@ -20,10 +20,10 @@ parser.add_argument('--features', nargs='+', default=['aac'], help='Features to 
 parser.add_argument('--k', type=int, default=10, help='Number of top features to use')
 parser.add_argument('--metric', type=str, choices=['mci', 'sv'], default='mci', help='Which metric to rank features by')
 parser.add_argument('--redo', action='store_true', help='Redo all training even if already computed')
-  args = parser.parse_args()
+args = parser.parse_args()
 
-  dataset_dir = 'datasets'
-  results_dir = 'saved_results'
+dataset_dir = 'datasets'
+results_dir = 'saved_results'
 
 
 os.makedirs('saved_classifiers_topk', exist_ok=True)
