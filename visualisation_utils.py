@@ -4,6 +4,9 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 import math
 import matplotlib.lines as mlines
+import os
+import pickle
+from lcss_utils import get_max_within_group
 
 def plot_classification_results(results_df, metric_suffix='Balanced_Accuracy'):
   """
@@ -238,3 +241,200 @@ def plot_max_lcss_test_vs_train(lcss_df):
   plt.tight_layout()
   
   return plt.gcf()
+
+def plot_within_class_lcss_distributions(dataset_info_path='datasets/dataset_info.csv',
+                                         within_class_path='saved_results/lcss/within_class.pkl',
+                                         within_class_pairs_path='saved_results/lcss/within_class_pairs.pkl',
+                                         results_path='saved_results/results.csv'):
+  """
+  Plots a scatter-plot overlaid with boxplot for the within-class LCSS of Train and Test sets for each family.
+  """
+  if not os.path.exists(within_class_path) or not os.path.exists(within_class_pairs_path):
+    print("LCSS data files not found.")
+    return None
+    
+  with open(within_class_path, 'rb') as f:
+    within_class_scores = pickle.load(f)
+  with open(within_class_pairs_path, 'rb') as f:
+    within_class_pairs = pickle.load(f)
+    
+  if not os.path.exists(dataset_info_path):
+    print("dataset_info.csv not found.")
+    return None
+    
+  dataset_info = pd.read_csv(dataset_info_path)
+  plot_data = []
+  
+  trained_families = set()
+  if os.path.exists(results_path):
+    results_df = pd.read_csv(results_path)
+    if 'Pair' in results_df.columns:
+      for pair_str in results_df['Pair'].unique():
+        if '_vs_' in pair_str:
+          f1, f2 = pair_str.split('_vs_')
+          trained_families.add(f1)
+          trained_families.add(f2)
+          
+  family_cutoffs = {}
+  
+  for _, row in dataset_info.iterrows():
+    family = row['Family']
+    group = row['Group']
+    
+    if 'Split_LCSS_Cutoff' in row:
+      family_cutoffs[family] = row['Split_LCSS_Cutoff']
+      
+    if trained_families and family not in trained_families:
+      continue
+    
+    if family not in within_class_scores or family not in within_class_pairs:
+      continue
+      
+    scores = within_class_scores[family]
+    pairs = within_class_pairs[family]
+    
+    train_path = f'datasets/{group}/{family}_train.csv'
+    test_path = f'datasets/{group}/{family}_test.csv'
+    
+    if not os.path.exists(train_path) or not os.path.exists(test_path):
+      continue
+      
+    train_df = pd.read_csv(train_path)
+    test_df = pd.read_csv(test_path)
+    
+    if 'Entry' not in train_df.columns:
+      continue
+        
+    train_ids = set(train_df['Entry'].tolist())
+    test_ids = set(test_df['Entry'].tolist())
+        
+    L = len(pairs)
+    if L == 0:
+      continue
+      
+    N = int((1 + math.sqrt(1 + 8 * L)) / 2)
+    all_ids = [pairs[0][0]] + [pairs[i][1] for i in range(N - 1)]
+    
+    is_train = np.array([uid in train_ids for uid in all_ids], dtype=np.bool_)
+    is_test = np.array([uid in test_ids for uid in all_ids], dtype=np.bool_)
+    
+    train_max = get_max_within_group(scores, N, is_train)
+    test_max = get_max_within_group(scores, N, is_test)
+    
+    for i in range(N):
+      if is_train[i] and train_max[i] != -1.0:
+        plot_data.append({'Group': group, 'Family': family, 'Split': 'Train', 'Max LCSS': train_max[i]})
+      elif is_test[i] and test_max[i] != -1.0:
+        plot_data.append({'Group': group, 'Family': family, 'Split': 'Test', 'Max LCSS': test_max[i]})
+        
+  if not plot_data:
+    print("No valid data to plot.")
+    return None
+    
+  df_plot = pd.DataFrame(plot_data)
+  
+  def clean_family_name(family):
+    title_str = family.replace('_', ' ').title()
+    title_str = title_str.replace('Gpcr', 'GPCR')
+    title_str = title_str.replace('Cdk', 'CDK')
+    title_str = title_str.replace('Shsp', 'sHSP')
+    title_str = title_str.replace('Alpha', r'$\alpha$')
+    title_str = title_str.replace('Beta', r'$\beta$')
+    title_str = title_str.replace('Gamma', r'$\gamma$')
+    if family == 'g_alpha_s':
+      title_str = r'G(s) $\alpha$'
+    elif family == 'g_alpha_i':
+      title_str = r'G(i) $\alpha$'
+      
+    if family in family_cutoffs:
+      title_str += f' (Cutoff: {family_cutoffs[family]:.2f})'
+      
+    return title_str
+
+  def clean_group_name(group):
+    g = group.replace('_', ' ').title()
+    g = g.replace('Gpcrs', 'GPCRs')
+    g = g.replace('Cdk', 'CDK')
+    g = g.replace('Shsp', 'sHSP')
+    g = g.replace('G Alpha', r'G $\alpha$')
+    return g
+
+  df_plot['Clean_Group'] = df_plot['Group'].apply(clean_group_name)
+  df_plot['Clean_Family'] = df_plot['Family'].apply(clean_family_name)
+  df_plot['Display_Name'] = df_plot['Clean_Group'] + ' - ' + df_plot['Clean_Family']
+  
+  df_plot = df_plot.sort_values(['Clean_Group', 'Clean_Family', 'Split'])
+  
+  groups = df_plot['Clean_Group'].unique()
+  n_groups = len(groups)
+  family_counts = [df_plot[df_plot['Clean_Group'] == g]['Clean_Family'].nunique() for g in groups]
+  
+  fig, axes = plt.subplots(n_groups, 1, figsize=(12, sum(family_counts) * 0.8 + n_groups * 1.5), 
+                           gridspec_kw={'height_ratios': family_counts})
+  if n_groups == 1:
+    axes = [axes]
+      
+  for i, group_name in enumerate(groups):
+    ax = axes[i]
+    group_df = df_plot[df_plot['Clean_Group'] == group_name]
+    family_order = group_df['Clean_Family'].drop_duplicates().tolist()
+    
+    sns.boxplot(
+      data=group_df,
+      x='Max LCSS',
+      y='Clean_Family',
+      hue='Split',
+      order=family_order,
+      showfliers=False,
+      palette='pastel',
+      boxprops={'alpha': 0.5},
+      ax=ax
+    )
+    
+    sns.stripplot(
+      data=group_df,
+      x='Max LCSS',
+      y='Clean_Family',
+      hue='Split',
+      order=family_order,
+      dodge=True,
+      alpha=0.6,
+      jitter=True,
+      size=3,
+      palette='deep',
+      ax=ax
+    )
+    
+    import re
+    # Add a red dashed line marking the exact Split Cutoff for each family
+    for idx, clean_f in enumerate(family_order):
+      match = re.search(r'\(Cutoff: ([\d\.]+)\)', clean_f)
+      if match:
+        cutoff_val = float(match.group(1))
+        # Draw a vertical marker spanning exactly this family's row
+        ax.vlines(x=cutoff_val, ymin=idx - 0.4, ymax=idx + 0.4, color='red', linestyle='--', linewidth=1.5, alpha=0.7, zorder=5)
+        
+    ax.set_title(group_name, fontsize=12, fontweight='bold', pad=10)
+    if i == n_groups - 1:
+      ax.set_xlabel('Maximum Within-Class LCSS Score', fontsize=11)
+    else:
+      ax.set_xlabel('')
+        
+    ax.set_ylabel('')
+    ax.grid(True, axis='x', linestyle='--', alpha=0.7)
+    
+    handles, labels = ax.get_legend_handles_labels()
+    if i == 0 and len(handles) >= 2:
+      import matplotlib.lines as mlines
+      cutoff_line = mlines.Line2D([], [], color='red', linestyle='--', linewidth=1.5, label='Split Cutoff')
+      handles = handles[:2] + [cutoff_line]
+      labels = labels[:2] + ['Split Cutoff']
+      ax.legend(handles, labels, title='Legend', bbox_to_anchor=(1.05, 1), loc='upper left')
+    else:
+      if ax.get_legend() is not None:
+        ax.get_legend().remove()
+          
+  plt.suptitle('Max Within-Class LCSS Distributions: Train vs Test Sets', fontsize=16, y=1.01, fontweight='bold')
+  plt.tight_layout()
+  
+  return fig

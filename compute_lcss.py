@@ -12,7 +12,12 @@ from lcss_utils import pairwise_lcss_diff, to_byte_list, compile_numba_functions
 def main():
   parser = argparse.ArgumentParser(description="Compute inter-class LCSS scores.")
   parser.add_argument('--workers', type=int, default=None, help='Number of Numba worker threads to use (default: all available)')
+  parser.add_argument('--split_mode', type=str, default='cutoff', choices=['cutoff', 'organism'], help='Mode for data splitting')
   args = parser.parse_args()
+
+  dataset_dir = 'datasets' if args.split_mode == 'cutoff' else f'datasets_{args.split_mode}'
+  results_dir = 'saved_results' if args.split_mode == 'cutoff' else f'saved_results_{args.split_mode}'
+
   
   if args.workers is not None:
     numba.set_num_threads(args.workers)
@@ -46,12 +51,12 @@ def main():
   
   pair_map = {p[0]: (p[1], p[2], p[3]) for p in all_possible_pairs}
   
-  results_df = pd.read_csv('saved_results/results.csv')
+  results_df = pd.read_csv(f'{results_dir}/results.csv')
   pairs = results_df[results_df['Feature'] == 'aac']['Pair'].unique()
   
   def load_seqs(group, family):
-    train_path = f'datasets/{group}/{family}_train.csv'
-    test_path = f'datasets/{group}/{family}_test.csv'
+    train_path = f'{dataset_dir}/{group}/{family}_train.csv'
+    test_path = f'{dataset_dir}/{group}/{family}_test.csv'
     train_seqs = []
     test_seqs = []
     if os.path.exists(train_path):
@@ -66,10 +71,10 @@ def main():
   compile_numba_functions()
   print("Compiled successfully!")
   
-  os.makedirs('saved_results/lcss', exist_ok=True)
+  os.makedirs(f'{results_dir}/lcss', exist_ok=True)
     
-  if os.path.exists('saved_results/lcss/inter_class.pkl'):
-    with open('saved_results/lcss/inter_class.pkl', 'rb') as f:
+  if os.path.exists(f'{results_dir}/lcss/inter_class.pkl'):
+    with open(f'{results_dir}/lcss/inter_class.pkl', 'rb') as f:
       inter_class_scores = pickle.load(f)
   else:
     inter_class_scores = {}
@@ -89,7 +94,7 @@ def main():
     if pair not in inter_class_scores:
       tqdm.write(f"  Inter-class LCSS for {pair} ({len(all_fam1)} x {len(all_fam2)})...")
       inter_class_scores[pair] = pairwise_lcss_diff(to_byte_list(all_fam1), to_byte_list(all_fam2))
-      with open('saved_results/lcss/inter_class.pkl', 'wb') as f:
+      with open(f'{results_dir}/lcss/inter_class.pkl', 'wb') as f:
         pickle.dump(inter_class_scores, f)
     else:
       tqdm.write(f"  Skipping inter-class LCSS for {pair} (already computed)")

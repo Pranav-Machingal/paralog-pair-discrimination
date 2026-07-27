@@ -90,14 +90,18 @@ def find_split(lcss_matrix, N, cutoff):
   if target == 0 and N > 1:
       target = 1
   
-  dp = {0: []}
+  # Highly optimized subset sum knapsack
+  dp = {0: -1}
+  parent = {}
+  
   for i, size in enumerate(comp_sizes):
-    new_dp = {}
-    for w in dp:
+    # Iterate in reverse to avoid reusing the same component
+    keys = sorted(list(dp.keys()), reverse=True)
+    for w in keys:
       if w + size <= N:
-        if w + size not in dp:
-          new_dp[w + size] = dp[w] + [i]
-    dp.update(new_dp)
+        if (w + size) not in dp:
+          dp[w + size] = i
+          parent[w + size] = w
       
   best_w = -1
   min_diff = float('inf')
@@ -110,9 +114,35 @@ def find_split(lcss_matrix, N, cutoff):
       best_w = w
           
   if best_w != -1 and abs(best_w - target) <= max(1, 0.05 * N):
-    test_comp_indices = dp[best_w]
+    test_comp_indices = []
+    curr = best_w
+    while curr > 0:
+      comp_idx = dp[curr]
+      test_comp_indices.append(comp_idx)
+      curr = parent[curr]
+      
     test_indices = []
     for idx in test_comp_indices:
       test_indices.extend(components[idx])
     return test_indices
   return None
+
+@numba.njit(parallel=True)
+def get_max_within_group(scores_1d, N, is_target_group):
+  max_scores = np.full(N, -1.0, dtype=np.float32)
+  for i in prange(N):
+    if not is_target_group[i]:
+      continue
+    curr_max = -1.0
+    for j in range(N):
+      if i == j or not is_target_group[j]:
+        continue
+      if i < j:
+        idx = i * N - (i * (i + 1)) // 2 + (j - i - 1)
+      else:
+        idx = j * N - (j * (j + 1)) // 2 + (i - j - 1)
+      s = scores_1d[idx]
+      if s > curr_max:
+        curr_max = s
+    max_scores[i] = curr_max
+  return max_scores

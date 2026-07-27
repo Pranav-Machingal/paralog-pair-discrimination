@@ -17,13 +17,18 @@ warnings.filterwarnings("ignore", category=ConvergenceWarning)
 
 parser = argparse.ArgumentParser(description="Train SVM classifiers for paralog pairs using 2OAAC features")
 parser.add_argument('--redo', action='store_true', help='Redo all training even if already computed')
-args = parser.parse_args()
+parser.add_argument('--split_mode', type=str, default='cutoff', choices=['cutoff', 'organism'], help='Mode for data splitting')
+  args = parser.parse_args()
+
+  dataset_dir = 'datasets' if args.split_mode == 'cutoff' else f'datasets_{args.split_mode}'
+  results_dir = 'saved_results' if args.split_mode == 'cutoff' else f'saved_results_{args.split_mode}'
+
 
 # Create output dirs
 os.makedirs('saved_classifiers', exist_ok=True)
 os.makedirs('saved_results', exist_ok=True)
 
-results_file = 'saved_results/results.csv'
+results_file = f'{results_dir}/results.csv'
 existing_results = []
 computed_tasks = set()
 
@@ -71,7 +76,7 @@ for pair in combinations(gpcr_sub, 2):
   pairs.append(('gpcrs', pair[0], pair[1]))
 
 def load_and_extract(group, family, db):
-  path = f'datasets/{group}/{family}_{db}.csv'
+  path = f'{dataset_dir}/{group}/{family}_{db}.csv'
   if not os.path.exists(path):
     print(f"Warning: {path} not found.")
     return None

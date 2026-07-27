@@ -28,7 +28,12 @@ compile_numba_functions()
 parser = argparse.ArgumentParser(description="Download UniProt protein datasets.")
 parser.add_argument('--redo', action='store_true', help='Force redownload of all datasets')
 parser.add_argument('--workers', type=int, default=None, help='Number of Numba worker threads to use (default: all available)')
-args = parser.parse_args()
+parser.add_argument('--split_mode', type=str, default='cutoff', choices=['cutoff', 'organism'], help='Mode for data splitting')
+  args = parser.parse_args()
+
+  dataset_dir = 'datasets' if args.split_mode == 'cutoff' else f'datasets_{args.split_mode}'
+  results_dir = 'saved_results' if args.split_mode == 'cutoff' else f'saved_results_{args.split_mode}'
+
 
 if args.workers is not None:
   import numba
@@ -116,19 +121,19 @@ base_url = 'https://rest.uniprot.org/uniprotkb/stream?fields=accession%2Csequenc
 
 # Load existing dataset info if available
 old_info_df = None
-if os.path.exists('datasets/dataset_info.csv'):
-    old_info_df = pd.read_csv('datasets/dataset_info.csv')
+if os.path.exists(f'{dataset_dir}/dataset_info.csv'):
+    old_info_df = pd.read_csv(f'{dataset_dir}/dataset_info.csv')
 
 # List to accumulate summary statistics for each family to write to dataset_info.csv
 dataset_info = []
 
 for group, proteins in families.items():
   # Create directory for the paralog pair/group
-  os.makedirs(f'datasets/{group}', exist_ok=True)
+  os.makedirs(f'{dataset_dir}/{group}', exist_ok=True)
   
   for name, query in proteins.items():
-    train_path = f'datasets/{group}/{name}_train.csv'
-    test_path = f'datasets/{group}/{name}_test.csv'
+    train_path = f'{dataset_dir}/{group}/{name}_train.csv'
+    test_path = f'{dataset_dir}/{group}/{name}_test.csv'
       
     if not args.redo and os.path.exists(train_path) and os.path.exists(test_path):
       print(f"Skipping {name}, datasets already exist. Use --redo to force redownload.")
@@ -221,15 +226,15 @@ for group, proteins in families.items():
     all_seqs = df_filtered['Sequence'].tolist()
     all_ids = df_filtered['Entry'].tolist() if 'Entry' in df_filtered.columns else [f"idx_{i}" for i in range(len(df_filtered))]
     
-    os.makedirs('saved_results/lcss', exist_ok=True)
-    if os.path.exists('saved_results/lcss/within_class.pkl'):
-      with open('saved_results/lcss/within_class.pkl', 'rb') as f:
+    os.makedirs(f'{results_dir}/lcss', exist_ok=True)
+    if os.path.exists(f'{results_dir}/lcss/within_class.pkl'):
+      with open(f'{results_dir}/lcss/within_class.pkl', 'rb') as f:
         within_class_scores = pickle.load(f)
     else:
       within_class_scores = {}
       
-    if os.path.exists('saved_results/lcss/within_class_pairs.pkl'):
-      with open('saved_results/lcss/within_class_pairs.pkl', 'rb') as f:
+    if os.path.exists(f'{results_dir}/lcss/within_class_pairs.pkl'):
+      with open(f'{results_dir}/lcss/within_class_pairs.pkl', 'rb') as f:
         within_class_pairs = pickle.load(f)
     else:
       within_class_pairs = {}
@@ -245,9 +250,9 @@ for group, proteins in families.items():
       within_class_scores[name] = lcss_matrix
       within_class_pairs[name] = pairs_list
       
-      with open('saved_results/lcss/within_class.pkl', 'wb') as f:
+      with open(f'{results_dir}/lcss/within_class.pkl', 'wb') as f:
         pickle.dump(within_class_scores, f)
-      with open('saved_results/lcss/within_class_pairs.pkl', 'wb') as f:
+      with open(f'{results_dir}/lcss/within_class_pairs.pkl', 'wb') as f:
         pickle.dump(within_class_pairs, f)
     
     # 7. Split dataset ensuring test sequences have <= cutoff LCSS with train sequences
@@ -255,27 +260,43 @@ for group, proteins in families.items():
     cutoff = 0.60
     test_indices = None
     
-    if N > 1:
-      while cutoff <= 1.00:
-        test_indices = find_split(lcss_matrix, N, cutoff)
-        if test_indices is not None:
-          break
-        cutoff += 0.01
-        
-      if test_indices is None:
-        # Fallback if no clean split is found even at 100% identity
-        test_indices = list(range(int(N * 0.2)))
-        if not test_indices and N > 1:
-            test_indices = [0]
-        cutoff = 1.00
-        
-      train_indices = [i for i in range(N) if i not in test_indices]
-      df_train = df_filtered.iloc[train_indices]
-      df_test = df_filtered.iloc[test_indices]
-    else:
-      df_train = df_filtered
-      df_test = pd.DataFrame(columns=df_filtered.columns)
+    if args.split_mode == 'organism':
+      if len(df_filtered) > 1:
+        if org_col is not None and num_organisms > 1:
+          from sklearn.model_selection import GroupShuffleSplit
+          gss = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
+          groups = df_filtered[org_col].fillna('Unknown')
+          train_idx, test_idx = next(gss.split(df_filtered, groups=groups))
+          df_train = df_filtered.iloc[train_idx]
+          df_test = df_filtered.iloc[test_idx]
+        else:
+          df_train, df_test = train_test_split(df_filtered, test_size=0.2, random_state=42, shuffle=True)
+      else:
+        df_train = df_filtered
+        df_test = pd.DataFrame(columns=df_filtered.columns)
       cutoff = 0.0
+    else:
+      if N > 1:
+        while cutoff <= 1.00:
+          test_indices = find_split(lcss_matrix, N, cutoff)
+          if test_indices is not None:
+            break
+          cutoff += 0.01
+          
+        if test_indices is None:
+          # Fallback if no clean split is found even at 100% identity
+          test_indices = list(range(int(N * 0.2)))
+          if not test_indices and N > 1:
+              test_indices = [0]
+          cutoff = 1.00
+          
+        train_indices = [i for i in range(N) if i not in test_indices]
+        df_train = df_filtered.iloc[train_indices]
+        df_test = df_filtered.iloc[test_indices]
+      else:
+        df_train = df_filtered
+        df_test = pd.DataFrame(columns=df_filtered.columns)
+        cutoff = 0.0
       
     # Save the splits to disk
     df_train.to_csv(train_path, index=False)
@@ -303,5 +324,5 @@ for group, proteins in families.items():
 
 # 9. Save compiled statistics for all processed families to dataset_info.csv
 info_df = pd.DataFrame(dataset_info)
-info_df.to_csv('datasets/dataset_info.csv', index=False)
+info_df.to_csv(f'{dataset_dir}/dataset_info.csv', index=False)
 print("Saved dataset_info.csv")

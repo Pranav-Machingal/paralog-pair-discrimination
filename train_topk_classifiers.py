@@ -20,13 +20,18 @@ parser.add_argument('--features', nargs='+', default=['aac'], help='Features to 
 parser.add_argument('--k', type=int, default=10, help='Number of top features to use')
 parser.add_argument('--metric', type=str, choices=['mci', 'sv'], default='mci', help='Which metric to rank features by')
 parser.add_argument('--redo', action='store_true', help='Redo all training even if already computed')
-args = parser.parse_args()
+parser.add_argument('--split_mode', type=str, default='cutoff', choices=['cutoff', 'organism'], help='Mode for data splitting')
+  args = parser.parse_args()
+
+  dataset_dir = 'datasets' if args.split_mode == 'cutoff' else f'datasets_{args.split_mode}'
+  results_dir = 'saved_results' if args.split_mode == 'cutoff' else f'saved_results_{args.split_mode}'
+
 
 os.makedirs('saved_classifiers_topk', exist_ok=True)
 os.makedirs('saved_results', exist_ok=True)
 
-results_file = f'saved_results/topk_{args.metric}_results.csv'
-scores_file = 'saved_results/feature_importance_scores.csv'
+results_file = f'{results_dir}/topk_{args.metric}_results.csv'
+scores_file = f'{results_dir}/feature_importance_scores.csv'
 
 if not os.path.exists(scores_file):
   print(f"Error: {scores_file} not found. Please run compute_mci_sv.py first.")
@@ -86,7 +91,7 @@ for pair in combinations(gpcr_sub, 2):
 pair_map = {p[0]: (p[1], p[2], p[3]) for p in all_possible_pairs}
 
 def load_and_extract(group, family, db, feat_name):
-  path = f'datasets/{group}/{family}_{db}.csv'
+  path = f'{dataset_dir}/{group}/{family}_{db}.csv'
   if not os.path.exists(path):
     return None
   df = pd.read_csv(path)

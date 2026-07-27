@@ -14,12 +14,17 @@ parser.add_argument('--redo', action='store_true', help='Recompute even if alrea
 parser.add_argument('--permutations', type=int, default=500, help='Number of permutations for SVEA (default: 500)')
 parser.add_argument('--seed', type=int, default=42, help='Random seed for reproducibility')
 parser.add_argument('--workers', type=int, default=10, help='Number of parallel workers for Gurobi (default: 10)')
-args = parser.parse_args()
+parser.add_argument('--split_mode', type=str, default='cutoff', choices=['cutoff', 'organism'], help='Mode for data splitting')
+  args = parser.parse_args()
+
+  dataset_dir = 'datasets' if args.split_mode == 'cutoff' else f'datasets_{args.split_mode}'
+  results_dir = 'saved_results' if args.split_mode == 'cutoff' else f'saved_results_{args.split_mode}'
+
 
 np.random.seed(args.seed)
 
 os.makedirs('saved_results', exist_ok=True)
-out_file = 'saved_results/aa_feature_importance_scores.csv'
+out_file = f'{results_dir}/aa_feature_importance_scores.csv'
 
 existing_results = []
 computed_tasks = set()
@@ -63,7 +68,7 @@ for pair in combinations(gpcr_sub, 2):
   pairs.append(('gpcrs', pair[0], pair[1]))
 
 def load_and_extract(group, family, db):
-  path = f'datasets/{group}/{family}_{db}.csv'
+  path = f'{dataset_dir}/{group}/{family}_{db}.csv'
   if not os.path.exists(path):
     return None
   df = pd.read_csv(path)
