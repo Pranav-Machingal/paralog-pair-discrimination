@@ -20,11 +20,10 @@ parser.add_argument('--features', nargs='+', default=['aac'], help='Features to 
 parser.add_argument('--k', type=int, default=10, help='Number of top features to use')
 parser.add_argument('--metric', type=str, choices=['mci', 'sv'], default='mci', help='Which metric to rank features by')
 parser.add_argument('--redo', action='store_true', help='Redo all training even if already computed')
-parser.add_argument('--split_mode', type=str, default='cutoff', choices=['cutoff', 'organism'], help='Mode for data splitting')
   args = parser.parse_args()
 
-  dataset_dir = 'datasets' if args.split_mode == 'cutoff' else f'datasets_{args.split_mode}'
-  results_dir = 'saved_results' if args.split_mode == 'cutoff' else f'saved_results_{args.split_mode}'
+  dataset_dir = 'datasets'
+  results_dir = 'saved_results'
 
 
 os.makedirs('saved_classifiers_topk', exist_ok=True)
@@ -69,8 +68,7 @@ groups = {
   'cytochrome_p450': ['cytochrome_p450_cyp3', 'cytochrome_p450_cyp51'],
   'globins': ['myoglobin', 'hemoglobin_alpha', 'hemoglobin_beta'],
   'dehydrogenase': ['lactate_dehydrogenase', 'malate_dehydrogenase'],
-  'actin': ['actin_alpha', 'actin_beta'],
-  'calmodulin_like': ['calmodulin', 'troponin_c'],
+  'ldh': ['ldh_a', 'ldh_b'],
   'g_alpha': ['g_alpha_s', 'g_alpha_i'],
   'cdk': ['cdk1', 'cdk2'],
   'shsp': ['alpha_crystallin', 'shsp_other']

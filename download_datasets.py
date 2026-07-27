@@ -28,11 +28,10 @@ compile_numba_functions()
 parser = argparse.ArgumentParser(description="Download UniProt protein datasets.")
 parser.add_argument('--redo', action='store_true', help='Force redownload of all datasets')
 parser.add_argument('--workers', type=int, default=None, help='Number of Numba worker threads to use (default: all available)')
-parser.add_argument('--split_mode', type=str, default='cutoff', choices=['cutoff', 'organism'], help='Mode for data splitting')
   args = parser.parse_args()
 
-  dataset_dir = 'datasets' if args.split_mode == 'cutoff' else f'datasets_{args.split_mode}'
-  results_dir = 'saved_results' if args.split_mode == 'cutoff' else f'saved_results_{args.split_mode}'
+  dataset_dir = 'datasets'
+  results_dir = 'saved_results'
 
 
 if args.workers is not None:
@@ -90,13 +89,9 @@ families = {
     'lactate_dehydrogenase': '(protein_name:"lactate dehydrogenase") AND (family:"ldh mdh superfamily") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)',
     'malate_dehydrogenase': '(protein_name:"malate dehydrogenase") AND (family:"ldh mdh superfamily") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)'
   },
-  'actin': {
-    'actin_alpha': '(protein_name:"actin, alpha") AND (family:"actin family") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)',
-    'actin_beta': '(protein_name:"actin, beta") AND (family:"actin family") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)'
-  },
-  'calmodulin_like': {
-    'calmodulin': '(protein_name:"calmodulin") AND (family:"calmodulin family") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)',
-    'troponin_c': '(protein_name:"troponin C") AND (family:"troponin C family") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)'
+  'ldh': {
+    'ldh_a': '(gene:ldha) AND (family:"ldh mdh superfamily") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)',
+    'ldh_b': '(gene:ldhb) AND (family:"ldh mdh superfamily") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)'
   },
   'g_alpha': {
     'g_alpha_s': '(protein_name:"G(s) subunit alpha") AND (family:"g-alpha family") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)',
@@ -227,78 +222,99 @@ for group, proteins in families.items():
     all_ids = df_filtered['Entry'].tolist() if 'Entry' in df_filtered.columns else [f"idx_{i}" for i in range(len(df_filtered))]
     
     os.makedirs(f'{results_dir}/lcss', exist_ok=True)
-    if os.path.exists(f'{results_dir}/lcss/within_class.pkl'):
-      with open(f'{results_dir}/lcss/within_class.pkl', 'rb') as f:
+    lcss_matrix = None
+    
+    if os.path.exists(f'{results_dir}/lcss/full_within_class.pkl') and os.path.exists(f'{results_dir}/lcss/full_within_class_pairs.pkl'):
+      with open(f'{results_dir}/lcss/full_within_class.pkl', 'rb') as f:
         within_class_scores = pickle.load(f)
-    else:
-      within_class_scores = {}
-      
-    if os.path.exists(f'{results_dir}/lcss/within_class_pairs.pkl'):
-      with open(f'{results_dir}/lcss/within_class_pairs.pkl', 'rb') as f:
+      with open(f'{results_dir}/lcss/full_within_class_pairs.pkl', 'rb') as f:
         within_class_pairs = pickle.load(f)
-    else:
-      within_class_pairs = {}
-      
-    if name in within_class_scores and name in within_class_pairs:
+        
+      if name in within_class_scores and name in within_class_pairs:
+        lcss_matrix = within_class_scores[name]
+        
+      del within_class_scores
+      del within_class_pairs
+      import gc
+      gc.collect()
+
+    if lcss_matrix is not None:
       print(f"Skipping within-class LCSS computation for {name} (already computed)")
-      lcss_matrix = within_class_scores[name]
     else:
       print(f"Computing within-class LCSS for {name} ({len(all_seqs)} seqs)...")
       lcss_matrix = pairwise_lcss_same(to_byte_list(all_seqs))
       pairs_list = list(combinations(all_ids, 2))
       
+      if os.path.exists(f'{results_dir}/lcss/full_within_class.pkl'):
+        with open(f'{results_dir}/lcss/full_within_class.pkl', 'rb') as f:
+          within_class_scores = pickle.load(f)
+      else:
+        within_class_scores = {}
       within_class_scores[name] = lcss_matrix
-      within_class_pairs[name] = pairs_list
-      
-      with open(f'{results_dir}/lcss/within_class.pkl', 'wb') as f:
+      with open(f'{results_dir}/lcss/full_within_class.pkl', 'wb') as f:
         pickle.dump(within_class_scores, f)
-      with open(f'{results_dir}/lcss/within_class_pairs.pkl', 'wb') as f:
-        pickle.dump(within_class_pairs, f)
-    
-    # 7. Split dataset ensuring test sequences have <= cutoff LCSS with train sequences
-    N = len(all_seqs)
-    cutoff = 0.60
-    test_indices = None
-    
-    if args.split_mode == 'organism':
-      if len(df_filtered) > 1:
-        if org_col is not None and num_organisms > 1:
-          from sklearn.model_selection import GroupShuffleSplit
-          gss = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
-          groups = df_filtered[org_col].fillna('Unknown')
-          train_idx, test_idx = next(gss.split(df_filtered, groups=groups))
-          df_train = df_filtered.iloc[train_idx]
-          df_test = df_filtered.iloc[test_idx]
-        else:
-          df_train, df_test = train_test_split(df_filtered, test_size=0.2, random_state=42, shuffle=True)
-      else:
-        df_train = df_filtered
-        df_test = pd.DataFrame(columns=df_filtered.columns)
-      cutoff = 0.0
-    else:
-      if N > 1:
-        while cutoff <= 1.00:
-          test_indices = find_split(lcss_matrix, N, cutoff)
-          if test_indices is not None:
-            break
-          cutoff += 0.01
-          
-        if test_indices is None:
-          # Fallback if no clean split is found even at 100% identity
-          test_indices = list(range(int(N * 0.2)))
-          if not test_indices and N > 1:
-              test_indices = [0]
-          cutoff = 1.00
-          
-        train_indices = [i for i in range(N) if i not in test_indices]
-        df_train = df_filtered.iloc[train_indices]
-        df_test = df_filtered.iloc[test_indices]
-      else:
-        df_train = df_filtered
-        df_test = pd.DataFrame(columns=df_filtered.columns)
-        cutoff = 0.0
+      del within_class_scores
       
-    # Save the splits to disk
+      if os.path.exists(f'{results_dir}/lcss/full_within_class_pairs.pkl'):
+        with open(f'{results_dir}/lcss/full_within_class_pairs.pkl', 'rb') as f:
+          within_class_pairs = pickle.load(f)
+      else:
+        within_class_pairs = {}
+      within_class_pairs[name] = pairs_list
+      with open(f'{results_dir}/lcss/full_within_class_pairs.pkl', 'wb') as f:
+        pickle.dump(within_class_pairs, f)
+      del within_class_pairs
+      del pairs_list
+      import gc
+      gc.collect()
+    
+    # 7. Filter redundant sequences (LCSS >= 0.95) and random 80:20 split
+    N = len(all_seqs)
+    cutoff = 0.95
+    if N > 1:
+      from scipy.sparse import csr_matrix
+      from scipy.sparse.csgraph import connected_components
+      import numpy as np
+      
+      row_idx = []
+      col_idx = []
+      idx = 0
+      for i in range(N):
+        for j in range(i + 1, N):
+          if lcss_matrix[idx] >= cutoff:
+            row_idx.append(i)
+            col_idx.append(j)
+            row_idx.append(j)
+            col_idx.append(i)
+          idx += 1
+          
+      for i in range(N):
+        row_idx.append(i)
+        col_idx.append(i)
+        
+      data = np.ones(len(row_idx), dtype=bool)
+      graph = csr_matrix((data, (row_idx, col_idx)), shape=(N, N))
+      n_components, labels = connected_components(csgraph=graph, directed=False)
+      
+      unique_indices = []
+      seen_labels = set()
+      for i in range(N):
+        lbl = labels[i]
+        if lbl not in seen_labels:
+          unique_indices.append(i)
+          seen_labels.add(lbl)
+          
+      df_filtered = df_filtered.iloc[unique_indices].reset_index(drop=True)
+      
+      if len(df_filtered) > 1:
+        df_train, df_test = train_test_split(df_filtered, test_size=0.2, random_state=42, shuffle=True)
+      else:
+        df_train = df_filtered
+        df_test = pd.DataFrame(columns=df_filtered.columns)
+    else:
+      df_train = df_filtered
+      df_test = pd.DataFrame(columns=df_filtered.columns)
+      
     df_train.to_csv(train_path, index=False)
     df_test.to_csv(test_path, index=False)
     
@@ -321,6 +337,53 @@ for group, proteins in families.items():
     })
     
     print(f"Saved {name}: {len(df_train)} train, {len(df_test)} test records")
+    
+    # Extract and save LCSS for only the filtered sequences
+    filtered_lcss_matrix = []
+    filtered_pairs_list = []
+    if N > 1:
+      unique_indices = sorted(unique_indices)
+      M = len(unique_indices)
+      for i in range(M):
+        for j in range(i + 1, M):
+          orig_i = unique_indices[i]
+          orig_j = unique_indices[j]
+          idx = orig_i * N - (orig_i * (orig_i + 1)) // 2 - orig_i - 1 + orig_j
+          filtered_lcss_matrix.append(lcss_matrix[idx])
+          filtered_pairs_list.append((all_ids[orig_i], all_ids[orig_j]))
+          
+    if os.path.exists(f'{results_dir}/lcss/within_class.pkl'):
+      with open(f'{results_dir}/lcss/within_class.pkl', 'rb') as f:
+        final_scores = pickle.load(f)
+    else:
+      final_scores = {}
+    final_scores[name] = filtered_lcss_matrix
+    with open(f'{results_dir}/lcss/within_class.pkl', 'wb') as f:
+      pickle.dump(final_scores, f)
+    del final_scores
+    
+    if os.path.exists(f'{results_dir}/lcss/within_class_pairs.pkl'):
+      with open(f'{results_dir}/lcss/within_class_pairs.pkl', 'rb') as f:
+        final_pairs = pickle.load(f)
+    else:
+      final_pairs = {}
+    final_pairs[name] = filtered_pairs_list
+    with open(f'{results_dir}/lcss/within_class_pairs.pkl', 'wb') as f:
+      pickle.dump(final_pairs, f)
+    del final_pairs
+    del filtered_lcss_matrix
+    del filtered_pairs_list
+    
+    del lcss_matrix
+    if 'graph' in locals():
+      del graph
+      del row_idx
+      del col_idx
+      del data
+      del n_components
+      del labels
+    import gc
+    gc.collect()
 
 # 9. Save compiled statistics for all processed families to dataset_info.csv
 info_df = pd.DataFrame(dataset_info)

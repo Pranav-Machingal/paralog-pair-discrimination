@@ -14,11 +14,10 @@ parser.add_argument('--redo', action='store_true', help='Recompute even if alrea
 parser.add_argument('--permutations', type=int, default=500, help='Number of permutations for SVEA (default: 500)')
 parser.add_argument('--seed', type=int, default=42, help='Random seed for reproducibility')
 parser.add_argument('--workers', type=int, default=10, help='Number of parallel workers for Gurobi (default: 10)')
-parser.add_argument('--split_mode', type=str, default='cutoff', choices=['cutoff', 'organism'], help='Mode for data splitting')
   args = parser.parse_args()
 
-  dataset_dir = 'datasets' if args.split_mode == 'cutoff' else f'datasets_{args.split_mode}'
-  results_dir = 'saved_results' if args.split_mode == 'cutoff' else f'saved_results_{args.split_mode}'
+  dataset_dir = 'datasets'
+  results_dir = 'saved_results'
 
 
 np.random.seed(args.seed)
@@ -46,8 +45,7 @@ groups = {
   'cytochrome_p450': ['cytochrome_p450_cyp3', 'cytochrome_p450_cyp51'],
   'globins': ['myoglobin', 'hemoglobin_alpha', 'hemoglobin_beta'],
   'dehydrogenase': ['lactate_dehydrogenase', 'malate_dehydrogenase'],
-  'actin': ['actin_alpha', 'actin_beta'],
-  'calmodulin_like': ['calmodulin', 'troponin_c'],
+  'ldh': ['ldh_a', 'ldh_b'],
   'g_alpha': ['g_alpha_s', 'g_alpha_i'],
   'cdk': ['cdk1', 'cdk2'],
   'shsp': ['alpha_crystallin', 'shsp_other']
@@ -94,8 +92,8 @@ for group, fam1, fam2 in pairs:
   if fam1 not in family_data or fam2 not in family_data:
     continue
     
-  if len(family_data[fam1]['test']) < 15 or len(family_data[fam2]['test']) < 15:
-    print(f"Skipping {fam1}_vs_{fam2} (less than 15 test samples)")
+  if len(family_data[fam1]['test']) < 5 or len(family_data[fam2]['test']) < 5:
+    print(f"Skipping {fam1}_vs_{fam2} (less than 5 test samples)")
     continue
     
   pair_name = f'{fam1}_vs_{fam2}'

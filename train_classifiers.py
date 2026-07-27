@@ -17,11 +17,10 @@ warnings.filterwarnings("ignore", category=ConvergenceWarning)
 
 parser = argparse.ArgumentParser(description="Train SVM classifiers for paralog pairs")
 parser.add_argument('--redo', action='store_true', help='Redo all training even if already computed')
-parser.add_argument('--split_mode', type=str, default='cutoff', choices=['cutoff', 'organism'], help='Mode for data splitting')
   args = parser.parse_args()
 
-  dataset_dir = 'datasets' if args.split_mode == 'cutoff' else f'datasets_{args.split_mode}'
-  results_dir = 'saved_results' if args.split_mode == 'cutoff' else f'saved_results_{args.split_mode}'
+  dataset_dir = 'datasets'
+  results_dir = 'saved_results'
 
 
 # Create output dirs
@@ -60,8 +59,7 @@ groups = {
   'cytochrome_p450': ['cytochrome_p450_cyp3', 'cytochrome_p450_cyp51'],
   'globins': ['myoglobin', 'hemoglobin_alpha', 'hemoglobin_beta'],
   'dehydrogenase': ['lactate_dehydrogenase', 'malate_dehydrogenase'],
-  'actin': ['actin_alpha', 'actin_beta'],
-  'calmodulin_like': ['calmodulin', 'troponin_c'],
+  'ldh': ['ldh_a', 'ldh_b'],
   'g_alpha': ['g_alpha_s', 'g_alpha_i'],
   'cdk': ['cdk1', 'cdk2'],
   'shsp': ['alpha_crystallin', 'shsp_other']
@@ -116,8 +114,8 @@ for group, fam1, fam2 in pairs:
     continue
     
   feat_key = list(feature_funcs.keys())[0]
-  if len(family_data[fam1]['test'][feat_key]) < 15 or len(family_data[fam2]['test'][feat_key]) < 15:
-    print(f"Skipping {fam1} vs {fam2} due to insufficient test samples (< 15)")
+  if len(family_data[fam1]['test'][feat_key]) < 5 or len(family_data[fam2]['test'][feat_key]) < 5:
+    print(f"Skipping {fam1} vs {fam2} due to insufficient test samples (< 5)")
     continue
     
   pair_name = f'{fam1}_vs_{fam2}'

@@ -12,11 +12,10 @@ from lcss_utils import pairwise_lcss_diff, to_byte_list, compile_numba_functions
 def main():
   parser = argparse.ArgumentParser(description="Compute inter-class LCSS scores.")
   parser.add_argument('--workers', type=int, default=None, help='Number of Numba worker threads to use (default: all available)')
-  parser.add_argument('--split_mode', type=str, default='cutoff', choices=['cutoff', 'organism'], help='Mode for data splitting')
-  args = parser.parse_args()
+    args = parser.parse_args()
 
-  dataset_dir = 'datasets' if args.split_mode == 'cutoff' else f'datasets_{args.split_mode}'
-  results_dir = 'saved_results' if args.split_mode == 'cutoff' else f'saved_results_{args.split_mode}'
+  dataset_dir = 'datasets'
+  results_dir = 'saved_results'
 
   
   if args.workers is not None:
@@ -31,8 +30,7 @@ def main():
     'cytochrome_p450': ['cytochrome_p450_cyp3', 'cytochrome_p450_cyp51'],
     'globins': ['myoglobin', 'hemoglobin_alpha', 'hemoglobin_beta'],
     'dehydrogenase': ['lactate_dehydrogenase', 'malate_dehydrogenase'],
-    'actin': ['actin_alpha', 'actin_beta'],
-    'calmodulin_like': ['calmodulin', 'troponin_c'],
+  'ldh': ['ldh_a', 'ldh_b'],
     'g_alpha': ['g_alpha_s', 'g_alpha_i'],
     'cdk': ['cdk1', 'cdk2'],
     'shsp': ['alpha_crystallin', 'shsp_other']
