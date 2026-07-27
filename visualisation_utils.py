@@ -173,68 +173,48 @@ def plot_classification_results(results_df, metric_suffix='Balanced_Accuracy'):
 def plot_max_lcss_test_vs_train(lcss_df):
   """
   Creates a figure with a boxplot overlaid with a stripplot 
-  showing the maximum test vs train LCSS scores for each paralog pair.
+  showing the maximum test vs train LCSS scores for each family.
   
   Parameters:
   lcss_df (pd.DataFrame): DataFrame containing 'Pair', 'Family', and 'Max_Train_LCSS'
   """
-  def clean_pair_name(pair):
-    title_str = pair.replace('_vs_', ' vs. ').replace('_', ' ').title()
-    title_str = title_str.replace(' Vs. ', ' vs. ')
+  def clean_family_name(family):
+    title_str = family.replace('_', ' ').title()
     title_str = title_str.replace('Gpcr', 'GPCR')
     title_str = title_str.replace('Cdk', 'CDK')
     title_str = title_str.replace('Shsp', 'sHSP')
     title_str = title_str.replace('Alpha', r'$\alpha$')
     title_str = title_str.replace('Beta', r'$\beta$')
     title_str = title_str.replace('Gamma', r'$\gamma$')
-    if pair == 'g_alpha_s_vs_g_alpha_i':
-      title_str = r'G Proteins: G(s) $\alpha$ vs. G(i) $\alpha$'
-    
-    parts = title_str.split(' vs. ')
-    if len(parts) == 2:
-      words1 = parts[0].split()
-      words2 = parts[1].split()
-      
-      common_prefix = []
-      for w1, w2 in zip(words1, words2):
-        if w1 == w2:
-          common_prefix.append(w1)
-        else:
-          break
-          
-      if common_prefix and len(common_prefix) < len(words1) and len(common_prefix) < len(words2):
-        prefix_str = " ".join(common_prefix)
-        if not prefix_str.endswith('s') and not prefix_str[-1].isdigit():
-          prefix_str += 's'
-        rem1 = " ".join(words1[len(common_prefix):])
-        rem2 = " ".join(words2[len(common_prefix):])
-        title_str = f"{prefix_str}: {rem1} vs. {rem2}"
-      else:
-        common_suffix = []
-        for w1, w2 in zip(reversed(words1), reversed(words2)):
-          if w1 == w2:
-            common_suffix.insert(0, w1)
-          else:
-            break
-        if common_suffix and len(common_suffix) < len(words1) and len(common_suffix) < len(words2):
-          suffix_str = " ".join(common_suffix)
-          if not suffix_str.endswith('s') and not suffix_str[-1].isdigit():
-            suffix_str += 's'
-          rem1 = " ".join(words1[:-len(common_suffix)])
-          rem2 = " ".join(words2[:-len(common_suffix)])
-          title_str = f"{suffix_str}: {rem1} vs. {rem2}"
-          
+    if family == 'g_alpha_s':
+      title_str = r'G(s) $\alpha$'
+    elif family == 'g_alpha_i':
+      title_str = r'G(i) $\alpha$'
     return title_str
     
   lcss_df = lcss_df.copy()
-  lcss_df['Clean_Pair'] = lcss_df['Pair'].apply(clean_pair_name)
   
-  plt.figure(figsize=(10, 8))
+  # A family might appear multiple times if it is part of multiple pairs.
+  # We only want to plot its test sequences once, so we filter to keep only
+  # the first pair it appears in.
+  first_pairs = lcss_df.groupby('Family')['Pair'].first().reset_index()
+  lcss_df = pd.merge(lcss_df, first_pairs, on=['Family', 'Pair'])
+  
+  lcss_df['Clean_Family'] = lcss_df['Family'].apply(clean_family_name)
+  
+  # Sort alphabetically for a clean vertical axis
+  lcss_df = lcss_df.sort_values('Clean_Family')
+  
+  # Calculate an appropriate figure height based on the number of families
+  n_families = lcss_df['Clean_Family'].nunique()
+  fig_height = max(8, n_families * 0.35)
+  
+  plt.figure(figsize=(10, fig_height))
   
   sns.boxplot(
     data=lcss_df, 
     x='Max_Train_LCSS', 
-    y='Clean_Pair', 
+    y='Clean_Family', 
     color='lightgray',
     showfliers=False
   )
@@ -242,8 +222,8 @@ def plot_max_lcss_test_vs_train(lcss_df):
   sns.stripplot(
     data=lcss_df, 
     x='Max_Train_LCSS', 
-    y='Clean_Pair', 
-    hue='Clean_Pair',
+    y='Clean_Family', 
+    hue='Clean_Family',
     alpha=0.6,
     jitter=True,
     size=4,
@@ -252,7 +232,7 @@ def plot_max_lcss_test_vs_train(lcss_df):
   
   plt.xlabel('Max Test vs Train LCSS', fontsize=12)
   plt.ylabel('')
-  plt.title('Max Test vs Train LCSS Scores per Paralog Pair', fontsize=14, pad=15, fontweight='bold')
+  plt.title('Max Test vs Train LCSS Scores per Family', fontsize=14, pad=15, fontweight='bold')
   
   plt.grid(True, axis='x', linestyle='--', alpha=0.7)
   plt.tight_layout()

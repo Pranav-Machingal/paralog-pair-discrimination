@@ -14,14 +14,25 @@ import pandas as pd
 import io
 import urllib.parse
 import argparse
+import pickle
+from itertools import combinations
 from sklearn.model_selection import train_test_split
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
+from lcss_utils import pairwise_lcss_same, to_byte_list, find_split, compile_numba_functions
+
+print("Compiling Numba LCSS functions...")
+compile_numba_functions()
 
 # Parse command line arguments
 parser = argparse.ArgumentParser(description="Download UniProt protein datasets.")
 parser.add_argument('--redo', action='store_true', help='Force redownload of all datasets')
+parser.add_argument('--workers', type=int, default=None, help='Number of Numba worker threads to use (default: all available)')
 args = parser.parse_args()
+
+if args.workers is not None:
+  import numba
+  numba.set_num_threads(args.workers)
 
 # Configure a robust requests session with retries for handling API throttling or connection drops
 session = requests.Session()
@@ -101,25 +112,7 @@ import re
 # Base UniProt API URL requesting Accession, Sequence, Organism Name, and Chain as TSV
 base_url = 'https://rest.uniprot.org/uniprotkb/stream?fields=accession%2Csequence%2Corganism_name%2Cft_chain&format=tsv&query='
 
-def extract_mature_sequence(row):
-  """
-  Parses the 'Chain' feature to extract the mature sequence, removing
-  signal peptides or propeptides from precursor proteins.
-  """
-  seq = row.get('Sequence', '')
-  if not isinstance(seq, str):
-    return seq
-      
-  chain_info = row.get('Chain', '')
-  if isinstance(chain_info, str) and chain_info.strip():
-    # Find the first explicitly defined chain (usually the main mature chain)
-    chains = re.findall(r'CHAIN\s+(\d+)\.\.(\d+)', chain_info)
-    if chains:
-      start, end = int(chains[0][0]), int(chains[0][1])
-      # UniProt is 1-indexed and inclusive, Python is 0-indexed and exclusive
-      return seq[start-1:end]
-          
-  return seq
+# (extract_mature_sequence has been removed to preserve full precursor sequences uniformly)
 
 # Load existing dataset info if available
 old_info_df = None
@@ -157,7 +150,6 @@ for group, proteins in families.items():
         df_sp['Source'] = pd.Series(dtype='str')
       else:
         df_sp = pd.read_csv(io.StringIO(sp_tsv), sep='\t')
-        df_sp['Sequence'] = df_sp.apply(extract_mature_sequence, axis=1)
         df_sp['Source'] = 'SwissProt'
     except Exception as e:
       print(f"Failed to download SwissProt for {name}: {e}")
@@ -195,7 +187,6 @@ for group, proteins in families.items():
         df_tr['Source'] = pd.Series(dtype='str')
       else:
         df_tr = pd.read_csv(io.StringIO(tr_tsv), sep='\t')
-        df_tr['Sequence'] = df_tr.apply(extract_mature_sequence, axis=1)
         df_tr['Source'] = 'TrEMBL'
     except Exception as e:
       print(f"Failed to download TrEMBL for {name}: {e}")
@@ -222,25 +213,69 @@ for group, proteins in families.items():
       print(f"No data for {name} after filtering")
       continue
       
-    # Extract organism column for grouped splitting and summary
+    # Extract organism column for summary (we no longer use it for splitting)
     org_col = next((col for col in df_filtered.columns if 'Organism' in col), None)
     num_organisms = df_filtered[org_col].nunique() if org_col else 0
     
-    # 7. Split dataset into 80% Train / 20% Test, preventing organism overlap between train and test
-    if len(df_filtered) > 1:
-      if org_col is not None and num_organisms > 1:
-        from sklearn.model_selection import GroupShuffleSplit
-        gss = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
-        groups = df_filtered[org_col].fillna('Unknown')
-        train_idx, test_idx = next(gss.split(df_filtered, groups=groups))
-        df_train = df_filtered.iloc[train_idx]
-        df_test = df_filtered.iloc[test_idx]
-      else:
-        df_train, df_test = train_test_split(df_filtered, test_size=0.2, random_state=42, shuffle=True)
+    # Compute within-class LCSS on the full pre-split dataset
+    all_seqs = df_filtered['Sequence'].tolist()
+    all_ids = df_filtered['Entry'].tolist() if 'Entry' in df_filtered.columns else [f"idx_{i}" for i in range(len(df_filtered))]
+    
+    os.makedirs('saved_results/lcss', exist_ok=True)
+    if os.path.exists('saved_results/lcss/within_class.pkl'):
+      with open('saved_results/lcss/within_class.pkl', 'rb') as f:
+        within_class_scores = pickle.load(f)
     else:
-      # If only 1 record remains, put it in train and leave test empty
+      within_class_scores = {}
+      
+    if os.path.exists('saved_results/lcss/within_class_pairs.pkl'):
+      with open('saved_results/lcss/within_class_pairs.pkl', 'rb') as f:
+        within_class_pairs = pickle.load(f)
+    else:
+      within_class_pairs = {}
+      
+    if name in within_class_scores and name in within_class_pairs:
+      print(f"Skipping within-class LCSS computation for {name} (already computed)")
+      lcss_matrix = within_class_scores[name]
+    else:
+      print(f"Computing within-class LCSS for {name} ({len(all_seqs)} seqs)...")
+      lcss_matrix = pairwise_lcss_same(to_byte_list(all_seqs))
+      pairs_list = list(combinations(all_ids, 2))
+      
+      within_class_scores[name] = lcss_matrix
+      within_class_pairs[name] = pairs_list
+      
+      with open('saved_results/lcss/within_class.pkl', 'wb') as f:
+        pickle.dump(within_class_scores, f)
+      with open('saved_results/lcss/within_class_pairs.pkl', 'wb') as f:
+        pickle.dump(within_class_pairs, f)
+    
+    # 7. Split dataset ensuring test sequences have <= cutoff LCSS with train sequences
+    N = len(all_seqs)
+    cutoff = 0.60
+    test_indices = None
+    
+    if N > 1:
+      while cutoff <= 1.00:
+        test_indices = find_split(lcss_matrix, N, cutoff)
+        if test_indices is not None:
+          break
+        cutoff += 0.01
+        
+      if test_indices is None:
+        # Fallback if no clean split is found even at 100% identity
+        test_indices = list(range(int(N * 0.2)))
+        if not test_indices and N > 1:
+            test_indices = [0]
+        cutoff = 1.00
+        
+      train_indices = [i for i in range(N) if i not in test_indices]
+      df_train = df_filtered.iloc[train_indices]
+      df_test = df_filtered.iloc[test_indices]
+    else:
       df_train = df_filtered
       df_test = pd.DataFrame(columns=df_filtered.columns)
+      cutoff = 0.0
       
     # Save the splits to disk
     df_train.to_csv(train_path, index=False)
@@ -260,7 +295,8 @@ for group, proteins in families.items():
       'Train_Count': len(df_train),
       'Test_Count': len(df_test),
       'Mean_Seq_Length': final_lengths.mean(),
-      'Std_Seq_Length': final_lengths.std() if not pd.isna(final_lengths.std()) else 0.0
+      'Std_Seq_Length': final_lengths.std() if not pd.isna(final_lengths.std()) else 0.0,
+      'Split_LCSS_Cutoff': round(cutoff, 2)
     })
     
     print(f"Saved {name}: {len(df_train)} train, {len(df_test)} test records")
