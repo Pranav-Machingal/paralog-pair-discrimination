@@ -56,7 +56,8 @@ feature_funcs = {
   'dayhoff': feature_utils.get_dayhoff_composition,
   'conjoint_triad': feature_utils.get_conjoint_triad_composition,
   'taylor': feature_utils.get_taylor_composition,
-  'multilabel': feature_utils.get_multilabel_property_composition
+  'multilabel': feature_utils.get_multilabel_property_composition,
+  '2oaac': lambda seq: feature_utils.get_oaac_features(seq, k=2)
 }
 
 groups = {
@@ -128,7 +129,15 @@ for feat_name in args.features:
     # If the feature has fewer dimensions than k, use all available
     k_actual = min(args.k, len(pair_feat_scores))
     sort_col = 'MCI_Score' if args.metric == 'mci' else 'Shapley_Score'
-    topk_idx = pair_feat_scores.nlargest(k_actual, sort_col)['Feature_Idx'].values
+    top_aa_idx = pair_feat_scores.nlargest(k_actual, sort_col)['Feature_Idx'].values
+    
+    if feat_name == '2oaac':
+      topk_idx = []
+      for i in top_aa_idx:
+        for j in top_aa_idx:
+          topk_idx.append(int(i) * 20 + int(j))
+    else:
+      topk_idx = top_aa_idx
     
     X_train_1 = load_and_extract(group_name, fam1, 'train', feat_name)
     X_train_2 = load_and_extract(group_name, fam2, 'train', feat_name)
@@ -137,6 +146,10 @@ for feat_name in args.features:
     
     if X_train_1 is None or X_train_2 is None or X_test_1 is None or X_test_2 is None:
       print(f"Missing data for {pair_name}, skipping.")
+      continue
+      
+    if len(X_test_1) < 5 or len(X_test_2) < 5:
+      print(f"Skipping {pair_name} due to <5 test samples")
       continue
       
     X_train_1 = X_train_1[:, topk_idx]
@@ -158,12 +171,12 @@ for feat_name in args.features:
     )
     
     coarse_grid = {'linearsvc__C': np.logspace(-3, 3, 7)}
-    grid_coarse = GridSearchCV(clf, coarse_grid, cv=5, scoring='balanced_accuracy')
+    grid_coarse = GridSearchCV(clf, coarse_grid, cv=5, scoring='balanced_accuracy', n_jobs=-1)
     grid_coarse.fit(X_train, y_train)
     best_coarse_C = grid_coarse.best_params_['linearsvc__C']
     
     fine_grid = {'linearsvc__C': np.logspace(np.log10(best_coarse_C) - 1, np.log10(best_coarse_C) + 1, 11)}
-    grid_fine = GridSearchCV(clf, fine_grid, cv=5, scoring='balanced_accuracy')
+    grid_fine = GridSearchCV(clf, fine_grid, cv=5, scoring='balanced_accuracy', n_jobs=-1)
     grid_fine.fit(X_train, y_train)
     
     best_clf = grid_fine.best_estimator_
