@@ -53,10 +53,10 @@ def plot_classification_results(results_df, metric_suffix='Balanced_Accuracy'):
     print("No data to plot.")
     return None
     
-  cols = min(3, n_pairs)
+  cols = min(4, n_pairs)
   rows = math.ceil(n_pairs / cols)
   
-  fig, axes = plt.subplots(rows, cols, figsize=(5 * cols, 4 * rows), squeeze=False)
+  fig, axes = plt.subplots(rows, cols, figsize=(4.2 * cols, 4.2 * rows), squeeze=False)
   axes = axes.flatten()
   
   for i, pair in enumerate(pairs):
@@ -137,7 +137,7 @@ def plot_classification_results(results_df, metric_suffix='Balanced_Accuracy'):
           
     title_str = title_str.replace('Gpcr', 'GPCR')
     title_str = title_str.replace('Cdk', 'CDK')
-    title_str = title_str.replace('Shsp', 'sHSP')
+    title_str = title_str.replace('Shsp', 'sHSP').replace('Ldh', 'LDH').replace(' Like', '')
     title_str = title_str.replace('Alpha', r'$\alpha$')
     title_str = title_str.replace('Beta', r'$\beta$')
     title_str = title_str.replace('Gamma', r'$\gamma$')
@@ -150,13 +150,16 @@ def plot_classification_results(results_df, metric_suffix='Balanced_Accuracy'):
     
     ax.set_ylim(0.2, 1.05)
     ax.set_xlim(-0.5, len(features) - 0.5)
-    ax.set_ylabel(f'{metric_suffix.replace("_", " ")}', fontsize=13)
+    ax.set_ylabel('', fontsize=13)
     
     # Improve xtick labels
     ax.set_xticks(range(len(features)))
-    ax.set_xticklabels([feature_names.get(f, f) for f in features], rotation=45, ha='center', fontsize=12)
+    ax.set_xticklabels([feature_names.get(f, f) for f in features], rotation=60, ha='right', fontsize=12)
     ax.tick_params(axis='y', labelsize=12)
-    ax.grid(True, linestyle='--', alpha=0.6, zorder=1)
+    ax.set_yticks(np.arange(0.2, 1.1, 0.2))
+    ax.set_yticks(np.arange(0.3, 1.1, 0.2), minor=True)
+    ax.grid(True, which='major', linestyle='--', alpha=0.6, zorder=1)
+    ax.grid(True, axis='y', which='minor', linestyle=':', alpha=0.4, zorder=1)
     
     # Add legend for Train/Val/Test in the bottom right corner of each subplot
     split_handles = [
@@ -185,7 +188,7 @@ def plot_max_lcss_test_vs_train(lcss_df):
     title_str = family.replace('_', ' ').title()
     title_str = title_str.replace('Gpcr', 'GPCR')
     title_str = title_str.replace('Cdk', 'CDK')
-    title_str = title_str.replace('Shsp', 'sHSP')
+    title_str = title_str.replace('Shsp', 'sHSP').replace('Ldh', 'LDH').replace(' Like', '')
     title_str = title_str.replace('Alpha', r'$\alpha$')
     title_str = title_str.replace('Beta', r'$\beta$')
     title_str = title_str.replace('Gamma', r'$\gamma$')
@@ -337,7 +340,7 @@ def plot_within_class_lcss_distributions(dataset_info_path='datasets/dataset_inf
     title_str = family.replace('_', ' ').title()
     title_str = title_str.replace('Gpcr', 'GPCR')
     title_str = title_str.replace('Cdk', 'CDK')
-    title_str = title_str.replace('Shsp', 'sHSP')
+    title_str = title_str.replace('Shsp', 'sHSP').replace('Ldh', 'LDH').replace(' Like', '')
     title_str = title_str.replace('Alpha', r'$\alpha$')
     title_str = title_str.replace('Beta', r'$\beta$')
     title_str = title_str.replace('Gamma', r'$\gamma$')
@@ -437,4 +440,165 @@ def plot_within_class_lcss_distributions(dataset_info_path='datasets/dataset_inf
   plt.suptitle('Max Within-Class LCSS Distributions: Train vs Test Sets', fontsize=16, y=1.01, fontweight='bold')
   plt.tight_layout()
   
+  return fig
+
+def plot_lcss_pair_distributions(results_path='saved_results/results.csv',
+                                 within_class_path='saved_results/lcss/within_class.pkl',
+                                 inter_class_path='saved_results/lcss/inter_class.pkl'):
+  """
+  Plots box-plots of within-class and inter-class LCSS distributions for each paralog pair.
+  Similar to Figure \\ref{fig:ss_plot} in resubmission.tex.
+  """
+  if not os.path.exists(within_class_path) or not os.path.exists(inter_class_path):
+    print("LCSS data files not found.")
+    return None
+    
+  with open(within_class_path, 'rb') as f:
+    within_class_scores = pickle.load(f)
+  with open(inter_class_path, 'rb') as f:
+    inter_class_scores = pickle.load(f)
+    
+  if not os.path.exists(results_path):
+    print("results.csv not found.")
+    return None
+    
+  results_df = pd.read_csv(results_path)
+  if 'Pair' not in results_df.columns:
+    return None
+    
+  pairs = results_df['Pair'].unique()
+  n_pairs = len(pairs)
+  
+  if n_pairs == 0:
+    return None
+    
+  cols = min(4, n_pairs)
+  rows = math.ceil(n_pairs / cols)
+  
+  fig, axes = plt.subplots(rows, cols, figsize=(4.2 * cols, 3.5 * rows), squeeze=False)
+  axes = axes.flatten()
+  
+  def clean_name(name):
+    title = name.replace('_', ' ').title()
+    title = title.replace('Gpcr', 'GPCR').replace('Cdk', 'CDK').replace('Shsp', 'sHSP').replace('Ldh', 'LDH').replace(' Like', '')
+    title = title.replace('Alpha', r'$\alpha$').replace('Beta', r'$\beta$').replace('Gamma', r'$\gamma$')
+    if name == 'g_alpha_s': title = r'G(s) $\alpha$'
+    elif name == 'g_alpha_i': title = r'G(i) $\alpha$'
+    return title
+
+  short_names = {
+    'lysozyme_c': 'Lyz-C',
+    'alpha_lactalbumin': r'$\alpha$-Lact',
+    'histone_h2a': 'H2A',
+    'histone_h2b': 'H2B',
+    'hemoglobin_alpha': r'$\alpha$',
+    'hemoglobin_beta': r'$\beta$',
+    'tubulin_alpha': r'$\alpha$',
+    'tubulin_beta': r'$\beta$',
+    'cytochrome_p450_cyp3': 'CYP3',
+    'cytochrome_p450_cyp51': 'CYP51',
+    'interleukin_1_alpha': r'IL-1$\alpha$',
+    'interleukin_1_beta': r'IL-1$\beta$',
+    'lactate_dehydrogenase': 'LDH',
+    'malate_dehydrogenase': 'MDH',
+    'ldh_a': 'LDH-A',
+    'ldh_b': 'LDH-B',
+    'g_alpha_s': r'G(s) $\alpha$',
+    'g_alpha_i': r'G(i) $\alpha$',
+    'cdk1': 'CDK1',
+    'cdk2': 'CDK2',
+    'alpha_crystallin': r'$\alpha$-Crys',
+    'shsp_other': 'sHSP',
+    'trypsin': 'Tryp',
+    'chymotrypsin': 'Chymo',
+    'myoglobin': 'Myo',
+    'gpcr_rhodopsin_like': 'Rh-like',
+    'gpcr_glutamate_like': 'Glu-like',
+    'gpcr_secretin_like': 'Sec-like',
+    'gpcr_lipid': 'Lipid',
+    'gpcr_peptide': 'Peptide',
+    'gpcr_aminergic': 'Aminergic'
+  }
+
+  for i, pair in enumerate(pairs):
+    ax = axes[i]
+    if '_vs_' not in pair:
+      continue
+    fam1, fam2 = pair.split('_vs_')
+    
+    if fam1 not in within_class_scores or fam2 not in within_class_scores or pair not in inter_class_scores:
+      continue
+      
+    w1 = np.array(within_class_scores[fam1]).flatten()
+    w2 = np.array(within_class_scores[fam2]).flatten()
+    inter = np.array(inter_class_scores[pair]).flatten()
+    
+    data = []
+    labels = []
+    colors = []
+    
+    # Add family 2 within-class first, so it appears at the top/bottom correctly
+    if len(w2) > 0:
+      data.append(w2)
+      labels.append(short_names.get(fam2, clean_name(fam2)))
+      colors.append('magenta')
+      
+    if len(inter) > 0:
+      data.append(inter)
+      labels.append('Inter-class')
+      colors.append('cyan')
+      
+    if len(w1) > 0:
+      data.append(w1)
+      labels.append(short_names.get(fam1, clean_name(fam1)))
+      colors.append('blue')
+      
+    if not data:
+      continue
+      
+    # Plot boxplots
+    bplot = ax.boxplot(data, vert=False, patch_artist=True, labels=labels, showfliers=False)
+    for patch, color in zip(bplot['boxes'], colors):
+      patch.set_facecolor(color)
+      patch.set_alpha(0.6)
+      
+    title_str = clean_name(pair).replace(' Vs ', ' vs. ')
+    parts = title_str.split(' vs. ')
+    if len(parts) == 2:
+      words1, words2 = parts[0].split(), parts[1].split()
+      common_prefix = []
+      for w1, w2 in zip(words1, words2):
+        if w1 == w2: common_prefix.append(w1)
+        else: break
+      if common_prefix and len(common_prefix) < len(words1) and len(common_prefix) < len(words2):
+        prefix_str = " ".join(common_prefix)
+        if not prefix_str.endswith('s') and not prefix_str[-1].isdigit(): prefix_str += 's'
+        rem1, rem2 = " ".join(words1[len(common_prefix):]), " ".join(words2[len(common_prefix):])
+        title_str = f"{prefix_str}: {rem1} vs. {rem2}"
+      else:
+        common_suffix = []
+        for w1, w2 in zip(reversed(words1), reversed(words2)):
+          if w1 == w2: common_suffix.insert(0, w1)
+          else: break
+        if common_suffix and len(common_suffix) < len(words1) and len(common_suffix) < len(words2):
+          suffix_str = " ".join(common_suffix)
+          if not suffix_str.endswith('s') and not suffix_str[-1].isdigit(): suffix_str += 's'
+          rem1, rem2 = " ".join(words1[:-len(common_suffix)]), " ".join(words2[:-len(common_suffix)])
+          title_str = f"{suffix_str}: {rem1} vs. {rem2}"
+          
+    if pair == 'g_alpha_s_vs_g_alpha_i': title_str = r'G Proteins: G(s) $\alpha$ vs. G(i) $\alpha$'
+    
+    ax.set_title(title_str, fontsize=12, fontweight='bold', pad=10)
+    ax.set_xlabel('')
+    for tick in ax.get_yticklabels():
+      tick.set_rotation(90)
+      tick.set_verticalalignment('center')
+      tick.set_horizontalalignment('center')
+    ax.grid(True, axis='x', linestyle='--', alpha=0.7)
+    
+  # Hide unused subplots
+  for j in range(i + 1, len(axes)):
+    fig.delaxes(axes[j])
+    
+  plt.tight_layout()
   return fig
