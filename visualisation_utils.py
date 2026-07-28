@@ -602,3 +602,130 @@ def plot_lcss_pair_distributions(results_path='saved_results/results.csv',
     
   plt.tight_layout()
   return fig
+
+def plot_aa_feature_importance(score_type='mci', feat_group='aac',
+                               scores_path='saved_results/aa_feature_importance_scores.csv',
+                               models_dir='saved_classifiers'):
+  """
+  Plots AA-wise feature importance scores for each paralog pair.
+  Colors x-ticks and bars based on the sign of the corresponding SVM coefficient.
+  """
+  if not os.path.exists(scores_path):
+    print(f"Scores file not found: {scores_path}")
+    return None
+    
+  score_col = 'MCI_Score' if score_type.lower() == 'mci' else 'Shapley_Score'
+    
+  df = pd.read_csv(scores_path)
+  if feat_group is not None and 'Feature_Group' in df.columns:
+    df = df[df['Feature_Group'] == feat_group]
+    
+  pairs = df['Pair'].unique()
+  n_pairs = len(pairs)
+  if n_pairs == 0:
+    return None
+    
+  cols = min(4, n_pairs)
+  rows = math.ceil(n_pairs / cols)
+  
+  fig, axes = plt.subplots(rows, cols, figsize=(4.2 * cols, 3.5 * rows), squeeze=False)
+  axes = axes.flatten()
+  
+  def clean_name(name):
+    title = name.replace('_', ' ').title()
+    title = title.replace('Gpcr', 'GPCR').replace('Cdk', 'CDK').replace('Shsp', 'sHSP').replace('Ldh', 'LDH').replace(' Like', '')
+    title = title.replace('Alpha', r'$\alpha$').replace('Beta', r'$\beta$').replace('Gamma', r'$\gamma$')
+    if name == 'g_alpha_s': title = r'G(s) $\alpha$'
+    elif name == 'g_alpha_i': title = r'G(i) $\alpha$'
+    return title
+
+  import matplotlib.patches as mpatches
+
+  for i, pair in enumerate(pairs):
+    ax = axes[i]
+    pair_df = df[df['Pair'] == pair].copy()
+    
+    # Sort by feature score
+    pair_df = pair_df.sort_values(by=score_col)
+    
+    # Get coefficients from model
+    model_path = os.path.join(models_dir, pair, f'{feat_group}.pkl')
+    coef_signs = {}
+    if os.path.exists(model_path):
+      clf = joblib.load(model_path)
+      # clf is a pipeline: StandardScaler -> LinearSVC
+      coefs = clf.named_steps['linearsvc'].coef_[0]
+      for idx, char in zip(pair_df['AA_Idx'], pair_df['AA_Char']):
+        # AA_Idx is the index in the feature vector
+        coef_signs[char] = np.sign(coefs[idx])
+    else:
+      # Default to positive if model not found
+      coef_signs = {char: 1 for char in pair_df['AA_Char']}
+      
+    x_labels = pair_df['AA_Char'].tolist()
+    y_scores = pair_df[score_col].tolist()
+    
+    bars = ax.bar(x_labels, y_scores, color='lightgray')
+    
+    if '_vs_' in pair:
+      fam1, fam2 = pair.split('_vs_')
+      pos_class_name = clean_name(fam2)
+      neg_class_name = clean_name(fam1)
+    else:
+      pos_class_name = "Class 1"
+      neg_class_name = "Class 0"
+      
+    # Color xticks and bars
+    ax.set_xticks(range(len(x_labels)))
+    ax.set_xticklabels(x_labels)
+    for idx, (tick_label, char) in enumerate(zip(ax.get_xticklabels(), x_labels)):
+      sign = coef_signs.get(char, 1)
+      if sign > 0:
+        tick_label.set_color('green')
+        bars[idx].set_color('green')
+      else:
+        tick_label.set_color('red')
+        bars[idx].set_color('red')
+        
+    # Set legend
+    pos_patch = mpatches.Patch(color='green', label=f'Favors {pos_class_name}')
+    neg_patch = mpatches.Patch(color='red', label=f'Favors {neg_class_name}')
+    ax.legend(handles=[pos_patch, neg_patch], fontsize=8, loc='upper left')
+    
+    # Format title
+    title_str = clean_name(pair).replace(' Vs ', ' vs. ')
+    parts = title_str.split(' vs. ')
+    if len(parts) == 2:
+      words1, words2 = parts[0].split(), parts[1].split()
+      common_prefix = []
+      for w1, w2 in zip(words1, words2):
+        if w1 == w2: common_prefix.append(w1)
+        else: break
+      if common_prefix and len(common_prefix) < len(words1) and len(common_prefix) < len(words2):
+        prefix_str = " ".join(common_prefix)
+        if not prefix_str.endswith('s') and not prefix_str[-1].isdigit(): prefix_str += 's'
+        rem1, rem2 = " ".join(words1[len(common_prefix):]), " ".join(words2[len(common_prefix):])
+        title_str = f"{prefix_str}: {rem1} vs. {rem2}"
+      else:
+        common_suffix = []
+        for w1, w2 in zip(reversed(words1), reversed(words2)):
+          if w1 == w2: common_suffix.insert(0, w1)
+          else: break
+        if common_suffix and len(common_suffix) < len(words1) and len(common_suffix) < len(words2):
+          suffix_str = " ".join(common_suffix)
+          if not suffix_str.endswith('s') and not suffix_str[-1].isdigit(): suffix_str += 's'
+          rem1, rem2 = " ".join(words1[:-len(common_suffix)]), " ".join(words2[:-len(common_suffix)])
+          title_str = f"{suffix_str}: {rem1} vs. {rem2}"
+          
+    if pair == 'g_alpha_s_vs_g_alpha_i': title_str = r'G Proteins: G(s) $\alpha$ vs. G(i) $\alpha$'
+    
+    ax.set_title(title_str, fontsize=12, fontweight='bold', pad=10)
+    ax.set_ylabel('Score', fontsize=11)
+    ax.grid(True, axis='y', linestyle='--', alpha=0.7)
+    
+  # Hide unused subplots
+  for j in range(i + 1, len(axes)):
+    fig.delaxes(axes[j])
+    
+  plt.tight_layout()
+  return fig
