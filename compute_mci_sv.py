@@ -4,7 +4,7 @@ import pandas as pd
 import numpy as np
 from itertools import combinations
 import feature_utils
-from feature_scoring_utils import compute_feature_scores
+from feature_scoring_utils import compute_feature_scores, compute_aa_scores
 import warnings
 
 # Suppress minor linprog warnings if any
@@ -45,7 +45,8 @@ feature_funcs = {
   'dayhoff': feature_utils.get_dayhoff_composition,
   'conjoint_triad': feature_utils.get_conjoint_triad_composition,
   'taylor': feature_utils.get_taylor_composition,
-  'multilabel': feature_utils.get_multilabel_property_composition
+  'multilabel': feature_utils.get_multilabel_property_composition,
+  '2oaac': lambda seq: feature_utils.get_oaac_features(seq, k=2)
 }
 
 # Validate selected features
@@ -140,21 +141,35 @@ for group, fam1, fam2 in pairs:
     y_train = np.concatenate([np.zeros(len(X_train_1)), np.ones(len(X_train_2))])
     
     # Compute scores! 
-    shapley_scores, mci_scores = compute_feature_scores(
-      X_train, y_train, 
-      num_permutations=args.permutations, 
-      random_seed=args.seed,
-      num_workers=args.workers
-    )
+    if feat_name == '2oaac':
+      shapley_scores, mci_scores = compute_aa_scores(
+        X_train, y_train, 
+        num_permutations=args.permutations, 
+        random_seed=args.seed,
+        num_workers=args.workers
+      )
+    else:
+      shapley_scores, mci_scores = compute_feature_scores(
+        X_train, y_train, 
+        num_permutations=args.permutations, 
+        random_seed=args.seed,
+        num_workers=args.workers
+      )
     
     # Update results
     existing_results = [r for r in existing_results if not (r['Pair'] == pair_name and r['Feature_Group'] == feat_name)]
     
     for i in range(len(shapley_scores)):
+      # Resolve Feature_Name for amino-acid wise features
+      feature_name = None
+      if feat_name == 'aac' or feat_name == '2oaac':
+        feature_name = feature_utils.STANDARD_AMINO_ACIDS[i]
+        
       existing_results.append({
         'Pair': pair_name,
         'Feature_Group': feat_name,
         'Feature_Idx': i,
+        'Feature_Name': feature_name,
         'Shapley_Score': shapley_scores[i],
         'MCI_Score': mci_scores[i]
       })

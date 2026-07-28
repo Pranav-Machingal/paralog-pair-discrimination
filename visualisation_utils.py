@@ -604,7 +604,7 @@ def plot_lcss_pair_distributions(results_path='saved_results/results.csv',
   return fig
 
 def plot_aa_feature_importance(score_type='mci', feat_group='aac',
-                               scores_path='saved_results/aa_feature_importance_scores.csv',
+                               scores_path='saved_results/feature_importance_scores.csv',
                                models_dir='saved_classifiers'):
   """
   Plots AA-wise feature importance scores for each paralog pair.
@@ -655,14 +655,14 @@ def plot_aa_feature_importance(score_type='mci', feat_group='aac',
       clf = joblib.load(model_path)
       # clf is a pipeline: StandardScaler -> LinearSVC
       coefs = clf.named_steps['linearsvc'].coef_[0]
-      for idx, char in zip(pair_df['AA_Idx'], pair_df['AA_Char']):
-        # AA_Idx is the index in the feature vector
-        coef_signs[char] = np.sign(coefs[idx])
+      for idx, char in zip(pair_df['Feature_Idx'], pair_df['Feature_Name']):
+        # Feature_Idx is the index in the feature vector
+        coef_signs[char] = np.sign(coefs[int(idx)])
     else:
       # Default to positive if model not found
-      coef_signs = {char: 1 for char in pair_df['AA_Char']}
+      coef_signs = {char: 1 for char in pair_df['Feature_Name']}
       
-    x_labels = pair_df['AA_Char'].tolist()
+    x_labels = pair_df['Feature_Name'].tolist()
     y_scores = pair_df[score_col].tolist()
     
     bars = ax.bar(x_labels, y_scores, color='lightgray')
