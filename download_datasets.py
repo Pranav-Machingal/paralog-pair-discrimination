@@ -27,6 +27,7 @@ compile_numba_functions()
 # Parse command line arguments
 parser = argparse.ArgumentParser(description="Download UniProt protein datasets.")
 parser.add_argument('--redo', action='store_true', help='Force redownload of all datasets')
+parser.add_argument('--family', type=str, default=None, help='Specific family to process (e.g. lysozyme_c)')
 parser.add_argument('--workers', type=int, default=None, help='Number of Numba worker threads to use (default: all available)')
 args = parser.parse_args()
 
@@ -127,6 +128,12 @@ for group, proteins in families.items():
   os.makedirs(f'{dataset_dir}/{group}', exist_ok=True)
   
   for name, query in proteins.items():
+    if args.family and name != args.family:
+      if old_info_df is not None and name in old_info_df['Family'].values:
+        row = old_info_df[old_info_df['Family'] == name].iloc[0].to_dict()
+        dataset_info.append(row)
+      continue
+
     train_path = f'{dataset_dir}/{group}/{name}_train.csv'
     test_path = f'{dataset_dir}/{group}/{name}_test.csv'
       
@@ -224,7 +231,7 @@ for group, proteins in families.items():
     os.makedirs(f'{results_dir}/lcss', exist_ok=True)
     lcss_matrix = None
     
-    if os.path.exists(f'{results_dir}/lcss/full_within_class.pkl') and os.path.exists(f'{results_dir}/lcss/full_within_class_pairs.pkl'):
+    if not args.redo and os.path.exists(f'{results_dir}/lcss/full_within_class.pkl') and os.path.exists(f'{results_dir}/lcss/full_within_class_pairs.pkl'):
       with open(f'{results_dir}/lcss/full_within_class.pkl', 'rb') as f:
         within_class_scores = pickle.load(f)
       with open(f'{results_dir}/lcss/full_within_class_pairs.pkl', 'rb') as f:
