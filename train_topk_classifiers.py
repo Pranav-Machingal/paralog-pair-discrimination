@@ -166,7 +166,6 @@ for feat_name in args.features:
     print(f"Training top-{k_actual} {args.metric.upper()} {feat_name} for {pair_name}...")
     
     clf = make_pipeline(
-      StandardScaler(),
       LinearSVC(loss='hinge', class_weight='balanced', max_iter=50000, random_state=42, fit_intercept=True)
     )
     

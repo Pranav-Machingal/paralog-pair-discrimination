@@ -151,9 +151,11 @@ for group, fam1, fam2 in pairs:
     y_test = np.concatenate([y_test_1, y_test_2])
     
     # 2-Stage Coarse-to-Fine Grid Search for C
+    sample_sums = np.sum(X_train, axis=1)
+    use_intercept = not np.allclose(sample_sums, sample_sums[0], atol=1e-5)
+    
     clf = make_pipeline(
-        StandardScaler(),
-        LinearSVC(loss='hinge', class_weight='balanced', max_iter=50000, random_state=42, fit_intercept=True)
+        LinearSVC(loss='hinge', class_weight='balanced', max_iter=50000, random_state=42, fit_intercept=use_intercept)
     )
     
     # Stage 1: Coarse search
