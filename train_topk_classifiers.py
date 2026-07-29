@@ -41,7 +41,7 @@ scores_df = pd.read_csv(scores_file)
 
 existing_results = []
 computed_tasks = set()
-if os.path.exists(results_file) and not args.redo:
+if os.path.exists(results_file):
   try:
     df_ex = pd.read_csv(results_file)
     existing_results = df_ex.to_dict('records')

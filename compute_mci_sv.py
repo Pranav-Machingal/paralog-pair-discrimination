@@ -30,7 +30,7 @@ out_file = f'{results_dir}/feature_importance_scores.csv'
 
 existing_results = []
 computed_tasks = set()
-if os.path.exists(out_file) and not args.redo:
+if os.path.exists(out_file):
   try:
     df_ex = pd.read_csv(out_file)
     existing_results = df_ex.to_dict('records')

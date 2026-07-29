@@ -92,8 +92,8 @@ families = {
     'malate_dehydrogenase': '(protein_name:"malate dehydrogenase") AND (family:"ldh mdh superfamily") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)'
   },
   'ldh': {
-    'ldh_a': '(gene:ldha) AND (family:"ldh mdh superfamily") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)',
-    'ldh_b': '(gene:ldhb) AND (family:"ldh mdh superfamily") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)'
+    'ldh_a': '(gene:ldha) AND (family:"ldh mdh superfamily") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (gene:ldhb)',
+    'ldh_b': '(gene:ldhb) AND (family:"ldh mdh superfamily") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (gene:ldha)'
   },
   'g_alpha': {
     'g_alpha_s': '(protein_name:"G(s) subunit alpha") AND (family:"g-alpha family") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)',
@@ -226,10 +226,6 @@ for group, proteins in families.items():
       print(f"No data for {name} after filtering")
       continue
       
-    # Extract organism column for summary (we no longer use it for splitting)
-    org_col = next((col for col in df_filtered.columns if 'Organism' in col), None)
-    num_organisms = df_filtered[org_col].nunique() if org_col else 0
-    
     # Compute within-class LCSS on the full pre-split dataset
     all_seqs = df_filtered['Sequence'].tolist()
     all_ids = df_filtered['Entry'].tolist() if 'Entry' in df_filtered.columns else [f"idx_{i}" for i in range(len(df_filtered))]
@@ -281,7 +277,7 @@ for group, proteins in families.items():
       import gc
       gc.collect()
     
-    # 7. Filter redundant sequences (LCSS >= 0.95) and random 80:20 split
+    # 7. Filter redundant sequences and random 80:20 split
     N = len(all_seqs)
     cutoff = 0.95
     if N > 1:
@@ -334,6 +330,10 @@ for group, proteins in families.items():
     final_lengths = df_filtered['Sequence'].str.len()
     sp_final_count = len(df_filtered[df_filtered['Source'] == 'SwissProt']) if 'Source' in df_filtered.columns else 0
     tr_final_count = len(df_filtered[df_filtered['Source'] == 'TrEMBL']) if 'Source' in df_filtered.columns else 0
+    
+    # Extract organism count from the final filtered sequences
+    org_col = next((col for col in df_filtered.columns if 'Organism' in col), None)
+    num_organisms = df_filtered[org_col].nunique() if org_col else 0
     
     # 8. Record summary statistics for the final dataset_info file
     dataset_info.append({

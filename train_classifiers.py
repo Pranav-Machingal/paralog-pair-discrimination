@@ -31,7 +31,7 @@ results_file = f'{results_dir}/results.csv'
 existing_results = []
 computed_tasks = set()
 
-if os.path.exists(results_file) and not args.redo:
+if os.path.exists(results_file):
   try:
     df_existing = pd.read_csv(results_file)
     existing_results = df_existing.to_dict('records')

@@ -33,21 +33,30 @@ python compute_lcss.py --workers 20 $REDO_FLAG $PAIR_ARG
 
 echo -e "\n ## Compute MCI and SV ##\n"
 python compute_mci_sv.py --workers 20 $REDO_FLAG $PAIR_ARG
+python compute_mci_sv.py --workers 20 --features 2oaac $REDO_FLAG $PAIR_ARG
 
 echo -e "\n ## Compute top-k MCI classifier ##\n"
-python train_topk_classifiers.py --k 10 --features aac 2oaac $REDO_FLAG $PAIR_ARG
-python train_topk_classifiers.py --k 7 --features aac 2oaac $REDO_FLAG $PAIR_ARG
-python train_topk_classifiers.py --k 5 --features aac 2oaac $REDO_FLAG $PAIR_ARG
-python train_topk_classifiers.py --k 3 --features aac 2oaac $REDO_FLAG $PAIR_ARG
+python train_topk_classifiers.py --k 10 --features aac $REDO_FLAG $PAIR_ARG
+python train_topk_classifiers.py --k 7 --features aac $REDO_FLAG $PAIR_ARG
+python train_topk_classifiers.py --k 5 --features aac $REDO_FLAG $PAIR_ARG
+python train_topk_classifiers.py --k 3 --features aac $REDO_FLAG $PAIR_ARG
 
 echo -e "\n ## Compute top-k SV classifier ##\n"
-python train_topk_classifiers.py --k 10 --metric sv --features aac 2oaac $REDO_FLAG $PAIR_ARG
-python train_topk_classifiers.py --k 7 --metric sv --features aac 2oaac $REDO_FLAG $PAIR_ARG
-python train_topk_classifiers.py --k 5 --metric sv --features aac 2oaac $REDO_FLAG $PAIR_ARG
-python train_topk_classifiers.py --k 3 --metric sv --features aac 2oaac $REDO_FLAG $PAIR_ARG
+python train_topk_classifiers.py --k 10 --metric sv --features aac $REDO_FLAG $PAIR_ARG
+python train_topk_classifiers.py --k 7 --metric sv --features aac $REDO_FLAG $PAIR_ARG
+python train_topk_classifiers.py --k 5 --metric sv --features aac $REDO_FLAG $PAIR_ARG
+python train_topk_classifiers.py --k 3 --metric sv --features aac $REDO_FLAG $PAIR_ARG
 
 echo -e "\n ## Compute top-k AA-wise MCI 2-OAAC classifier ##\n"
+python train_topk_classifiers.py --k 10 --features 2oaac $REDO_FLAG $PAIR_ARG
+python train_topk_classifiers.py --k 7 --features 2oaac $REDO_FLAG $PAIR_ARG
+python train_topk_classifiers.py --k 5 --features 2oaac $REDO_FLAG $PAIR_ARG
+python train_topk_classifiers.py --k 3 --features 2oaac $REDO_FLAG $PAIR_ARG
 python train_topk_classifiers.py --features 2oaac --k 2 $REDO_FLAG $PAIR_ARG
 
 echo -e "\n ## Compute top-k AA-wise SV 2-OAAC classifier ##\n"
+python train_topk_classifiers.py --k 10 --metric sv --features 2oaac $REDO_FLAG $PAIR_ARG
+python train_topk_classifiers.py --k 7 --metric sv --features 2oaac $REDO_FLAG $PAIR_ARG
+python train_topk_classifiers.py --k 5 --metric sv --features 2oaac $REDO_FLAG $PAIR_ARG
+python train_topk_classifiers.py --k 3 --metric sv --features 2oaac $REDO_FLAG $PAIR_ARG
 python train_topk_classifiers.py --features 2oaac --k 2 --metric sv $REDO_FLAG $PAIR_ARG
