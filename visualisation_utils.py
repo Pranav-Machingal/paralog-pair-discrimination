@@ -629,7 +629,7 @@ def plot_aa_feature_importance(score_type='mci', feat_group='aac',
   cols = min(4, n_pairs)
   rows = math.ceil(n_pairs / cols)
   
-  fig, axes = plt.subplots(rows, cols, figsize=(4.2 * cols, 3.5 * rows), squeeze=False)
+  fig, axes = plt.subplots(rows, cols, figsize=(4.2 * cols, 3.5 * rows), squeeze=False, sharey=True)
   axes = axes.flatten()
   
   def clean_name(name):
