@@ -28,6 +28,7 @@ compile_numba_functions()
 parser = argparse.ArgumentParser(description="Download UniProt protein datasets.")
 parser.add_argument('--redo', action='store_true', help='Force redownload of all datasets')
 parser.add_argument('--family', type=str, default=None, help='Specific family to process (e.g. lysozyme_c)')
+parser.add_argument('--pair', type=str, default=None, help='Specific pair to process (e.g. ldh_a_vs_ldh_b), overrides --family')
 parser.add_argument('--workers', type=int, default=None, help='Number of Numba worker threads to use (default: all available)')
 args = parser.parse_args()
 
@@ -128,7 +129,12 @@ for group, proteins in families.items():
   os.makedirs(f'{dataset_dir}/{group}', exist_ok=True)
   
   for name, query in proteins.items():
-    if args.family and name != args.family:
+    if args.pair:
+      target_families = args.pair.split('_vs_')
+    else:
+      target_families = [args.family] if args.family else None
+      
+    if target_families and name not in target_families:
       if old_info_df is not None and name in old_info_df['Family'].values:
         row = old_info_df[old_info_df['Family'] == name].iloc[0].to_dict()
         dataset_info.append(row)

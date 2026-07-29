@@ -16,6 +16,7 @@ parser.add_argument('--redo', action='store_true', help='Recompute even if alrea
 parser.add_argument('--permutations', type=int, default=500, help='Number of permutations for SVEA (default: 500)')
 parser.add_argument('--seed', type=int, default=42, help='Random seed for reproducibility')
 parser.add_argument('--workers', type=int, default=10, help='Number of parallel workers for Gurobi (default: 10)')
+parser.add_argument('--pair', type=str, default=None, help='Specific pair to process (e.g. ldh_a_vs_ldh_b)')
 args = parser.parse_args()
 
 dataset_dir = 'datasets'
@@ -83,6 +84,9 @@ for pair in combinations(gpcr_super, 2):
   
 for pair in combinations(gpcr_sub, 2):
   pairs.append(('gpcrs', pair[0], pair[1]))
+
+if args.pair:
+  pairs = [p for p in pairs if f"{p[1]}_vs_{p[2]}" == args.pair]
 
 def load_and_extract(group, family, db):
   path = f'{dataset_dir}/{group}/{family}_{db}.csv'

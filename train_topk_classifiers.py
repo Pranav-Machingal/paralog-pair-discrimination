@@ -20,6 +20,7 @@ parser.add_argument('--features', nargs='+', default=['aac'], help='Features to 
 parser.add_argument('--k', type=int, default=10, help='Number of top features to use')
 parser.add_argument('--metric', type=str, choices=['mci', 'sv'], default='mci', help='Which metric to rank features by')
 parser.add_argument('--redo', action='store_true', help='Redo all training even if already computed')
+parser.add_argument('--pair', type=str, default=None, help='Specific pair to process (e.g. ldh_a_vs_ldh_b)')
 args = parser.parse_args()
 
 dataset_dir = 'datasets'
@@ -86,6 +87,9 @@ for pair in combinations(gpcr_super, 2):
   all_possible_pairs.append((f"{pair[0]}_vs_{pair[1]}", pair[0], pair[1], 'gpcrs'))
 for pair in combinations(gpcr_sub, 2):
   all_possible_pairs.append((f"{pair[0]}_vs_{pair[1]}", pair[0], pair[1], 'gpcrs'))
+
+if args.pair:
+  all_possible_pairs = [p for p in all_possible_pairs if p[0] == args.pair]
 
 pair_map = {p[0]: (p[1], p[2], p[3]) for p in all_possible_pairs}
 

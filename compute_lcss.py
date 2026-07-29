@@ -12,6 +12,8 @@ from lcss_utils import pairwise_lcss_diff, to_byte_list, compile_numba_functions
 def main():
   parser = argparse.ArgumentParser(description="Compute inter-class LCSS scores.")
   parser.add_argument('--workers', type=int, default=None, help='Number of Numba worker threads to use (default: all available)')
+  parser.add_argument('--redo', action='store_true', help='Redo computations even if already computed')
+  parser.add_argument('--pair', type=str, default=None, help='Specific pair to process (e.g. ldh_a_vs_ldh_b)')
   args = parser.parse_args()
 
   dataset_dir = 'datasets'
@@ -51,6 +53,8 @@ def main():
   
   results_df = pd.read_csv(f'{results_dir}/results.csv')
   pairs = results_df[results_df['Feature'] == 'aac']['Pair'].unique()
+  if args.pair:
+    pairs = [p for p in pairs if p == args.pair]
   
   def load_seqs_and_ids(group, family):
     train_path = f'{dataset_dir}/{group}/{family}_train.csv'
@@ -99,7 +103,7 @@ def main():
     all_ids2 = train_ids2 + test_ids2
       
     # Inter-class scores
-    if pair not in inter_class_scores or pair not in inter_class_pairs:
+    if args.redo or pair not in inter_class_scores or pair not in inter_class_pairs:
       tqdm.write(f"  Inter-class LCSS for {pair} ({len(all_fam1)} x {len(all_fam2)})...")
       inter_class_scores[pair] = pairwise_lcss_diff(to_byte_list(all_fam1), to_byte_list(all_fam2))
       with open(f'{results_dir}/lcss/inter_class.pkl', 'wb') as f:

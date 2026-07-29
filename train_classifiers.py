@@ -17,8 +17,8 @@ warnings.filterwarnings("ignore", category=ConvergenceWarning)
 
 parser = argparse.ArgumentParser(description="Train SVM classifiers for paralog pairs")
 parser.add_argument('--redo', action='store_true', help='Redo all training even if already computed')
+parser.add_argument('--pair', type=str, default=None, help='Specific pair to process (e.g. ldh_a_vs_ldh_b)')
 args = parser.parse_args()
-
 dataset_dir = 'datasets'
 results_dir = 'saved_results'
 
@@ -79,6 +79,9 @@ for pair in combinations(gpcr_super, 2):
   
 for pair in combinations(gpcr_sub, 2):
   pairs.append(('gpcrs', pair[0], pair[1]))
+
+if args.pair:
+  pairs = [p for p in pairs if f"{p[1]}_vs_{p[2]}" == args.pair]
 
 def load_and_extract(group, family, db):
   path = f'{dataset_dir}/{group}/{family}_{db}.csv'
