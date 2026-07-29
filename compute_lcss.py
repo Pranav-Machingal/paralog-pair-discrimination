@@ -52,18 +52,20 @@ def main():
   results_df = pd.read_csv(f'{results_dir}/results.csv')
   pairs = results_df[results_df['Feature'] == 'aac']['Pair'].unique()
   
-  def load_seqs(group, family):
+  def load_seqs_and_ids(group, family):
     train_path = f'{dataset_dir}/{group}/{family}_train.csv'
     test_path = f'{dataset_dir}/{group}/{family}_test.csv'
-    train_seqs = []
-    test_seqs = []
+    train_seqs, test_seqs = [], []
+    train_ids, test_ids = [], []
     if os.path.exists(train_path):
       df = pd.read_csv(train_path).dropna(subset=['Sequence'])
       train_seqs = df['Sequence'].tolist()
+      train_ids = df['Entry'].tolist() if 'Entry' in df.columns else [f"{family}_train_{i}" for i in range(len(train_seqs))]
     if os.path.exists(test_path):
       df = pd.read_csv(test_path).dropna(subset=['Sequence'])
       test_seqs = df['Sequence'].tolist()
-    return train_seqs, test_seqs
+      test_ids = df['Entry'].tolist() if 'Entry' in df.columns else [f"{family}_test_{i}" for i in range(len(test_seqs))]
+    return train_seqs, test_seqs, train_ids, test_ids
 
   print("Compiling Numba functions (this takes a few seconds)...")
   compile_numba_functions()
@@ -77,23 +79,37 @@ def main():
   else:
     inter_class_scores = {}
     
+  if os.path.exists(f'{results_dir}/lcss/inter_class_pairs.pkl'):
+    with open(f'{results_dir}/lcss/inter_class_pairs.pkl', 'rb') as f:
+      inter_class_pairs = pickle.load(f)
+  else:
+    inter_class_pairs = {}
+    
   pbar = tqdm(pairs, desc="Processing Paralog Pairs")
   for pair in pbar:
     tqdm.write(f"\nProcessing {pair}...")
     fam1, fam2, group = pair_map[pair]
     
-    train1, test1 = load_seqs(group, fam1)
-    train2, test2 = load_seqs(group, fam2)
+    train_seqs1, test_seqs1, train_ids1, test_ids1 = load_seqs_and_ids(group, fam1)
+    train_seqs2, test_seqs2, train_ids2, test_ids2 = load_seqs_and_ids(group, fam2)
     
-    all_fam1 = train1 + test1
-    all_fam2 = train2 + test2
+    all_fam1 = train_seqs1 + test_seqs1
+    all_fam2 = train_seqs2 + test_seqs2
+    all_ids1 = train_ids1 + test_ids1
+    all_ids2 = train_ids2 + test_ids2
       
     # Inter-class scores
-    if pair not in inter_class_scores:
+    if pair not in inter_class_scores or pair not in inter_class_pairs:
       tqdm.write(f"  Inter-class LCSS for {pair} ({len(all_fam1)} x {len(all_fam2)})...")
       inter_class_scores[pair] = pairwise_lcss_diff(to_byte_list(all_fam1), to_byte_list(all_fam2))
       with open(f'{results_dir}/lcss/inter_class.pkl', 'wb') as f:
         pickle.dump(inter_class_scores, f)
+        
+      # Build and save ID pairs
+      pairs_list = [(id1, id2) for id1 in all_ids1 for id2 in all_ids2]
+      inter_class_pairs[pair] = pairs_list
+      with open(f'{results_dir}/lcss/inter_class_pairs.pkl', 'wb') as f:
+        pickle.dump(inter_class_pairs, f)
     else:
       tqdm.write(f"  Skipping inter-class LCSS for {pair} (already computed)")
       
