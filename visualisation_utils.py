@@ -689,8 +689,8 @@ def plot_aa_feature_importance(score_type='mci', feat_group='aac',
         bars[idx].set_color('red')
         
     # Set legend
-    pos_patch = mpatches.Patch(color='green', label=f'Favors {pos_class_name}')
-    neg_patch = mpatches.Patch(color='red', label=f'Favors {neg_class_name}')
+    pos_patch = mpatches.Patch(color='green', label=f'{pos_class_name}')
+    neg_patch = mpatches.Patch(color='red', label=f'{neg_class_name}')
     ax.legend(handles=[pos_patch, neg_patch], fontsize=8, loc='upper left')
     
     # Format title
