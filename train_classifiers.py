@@ -163,13 +163,13 @@ for group, fam1, fam2 in pairs:
     
     # Stage 1: Coarse search
     coarse_grid = {'linearsvc__C': np.logspace(-3, 3, 7)}
-    grid_coarse = GridSearchCV(clf, coarse_grid, cv=5, scoring='balanced_accuracy', n_jobs=-1)
+    grid_coarse = GridSearchCV(clf, coarse_grid, cv=10, scoring='balanced_accuracy', n_jobs=-1)
     grid_coarse.fit(X_train, y_train)
     best_coarse_C = grid_coarse.best_params_['linearsvc__C']
     
     # Stage 2: Fine search
     fine_grid = {'linearsvc__C': np.logspace(np.log10(best_coarse_C) - 1, np.log10(best_coarse_C) + 1, 11)}
-    grid_fine = GridSearchCV(clf, fine_grid, cv=5, scoring='balanced_accuracy', n_jobs=-1)
+    grid_fine = GridSearchCV(clf, fine_grid, cv=10, scoring='balanced_accuracy', n_jobs=-1)
     grid_fine.fit(X_train, y_train)
     
     best_clf = grid_fine.best_estimator_
