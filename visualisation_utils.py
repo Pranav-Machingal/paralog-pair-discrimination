@@ -626,7 +626,7 @@ def plot_aa_feature_importance(score_type='mci', feat_group='aac',
   if n_pairs == 0:
     return None
     
-  cols = min(4, n_pairs)
+  cols = min(5, n_pairs)
   rows = math.ceil(n_pairs / cols)
   
   fig, axes = plt.subplots(rows, cols, figsize=(4.2 * cols, 3.5 * rows), squeeze=False, sharey=True)
@@ -646,8 +646,8 @@ def plot_aa_feature_importance(score_type='mci', feat_group='aac',
     ax = axes[i]
     pair_df = df[df['Pair'] == pair].copy()
     
-    # Sort by feature score
-    pair_df = pair_df.sort_values(by=score_col)
+    # Sort by feature score and keep top 10
+    pair_df = pair_df.sort_values(by=score_col).tail(10)
     
     # Get coefficients from model
     model_path = os.path.join(models_dir, pair, f'{feat_group}.pkl')
@@ -678,7 +678,8 @@ def plot_aa_feature_importance(score_type='mci', feat_group='aac',
       
     # Color xticks and bars
     ax.set_xticks(range(len(x_labels)))
-    ax.set_xticklabels(x_labels)
+    ax.set_xticklabels(x_labels, fontsize=11)
+    ax.tick_params(axis='y', labelsize=11)
     for idx, (tick_label, char) in enumerate(zip(ax.get_xticklabels(), x_labels)):
       sign = coef_signs.get(char, 1)
       if sign > 0:
@@ -691,7 +692,7 @@ def plot_aa_feature_importance(score_type='mci', feat_group='aac',
     # Set legend
     pos_patch = mpatches.Patch(color='green', label=f'{pos_class_name}')
     neg_patch = mpatches.Patch(color='red', label=f'{neg_class_name}')
-    ax.legend(handles=[pos_patch, neg_patch], fontsize=8, loc='upper left')
+    ax.legend(handles=[pos_patch, neg_patch], fontsize=11, loc='upper left')
     
     # Format title
     title_str = clean_name(pair).replace(' Vs ', ' vs. ')
@@ -721,7 +722,10 @@ def plot_aa_feature_importance(score_type='mci', feat_group='aac',
     if pair == 'g_alpha_s_vs_g_alpha_i': title_str = r'G Proteins: G(s) $\alpha$ vs. G(i) $\alpha$'
     
     ax.set_title(title_str, fontsize=12, fontweight='bold', pad=10)
-    ax.set_ylabel('Score', fontsize=11)
+    if i % cols == 0:
+      ax.set_ylabel('Score', fontsize=12)
+    else:
+      ax.set_ylabel('')
     ax.grid(True, axis='y', linestyle='--', alpha=0.7)
     
   # Hide unused subplots
