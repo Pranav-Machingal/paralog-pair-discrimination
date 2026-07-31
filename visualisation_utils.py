@@ -473,11 +473,13 @@ def plot_lcss_pair_distributions(results_path='saved_results/results.csv',
   if n_pairs == 0:
     return None
     
-  cols = min(4, n_pairs)
+  # Set 5 columns
+  cols = min(5, n_pairs)
   rows = math.ceil(n_pairs / cols)
   
-  fig, axes = plt.subplots(rows, cols, figsize=(4.2 * cols, 3.5 * rows), squeeze=False)
-  axes = axes.flatten()
+  # Set common y-axis using sharey=True
+  fig, axes = plt.subplots(rows, cols, figsize=(4.5 * cols, 4.0 * rows), squeeze=False, sharey=True)
+  axes_flat = axes.flatten()
   
   def clean_name(name):
     title = name.replace('_', ' ').title()
@@ -522,7 +524,7 @@ def plot_lcss_pair_distributions(results_path='saved_results/results.csv',
   }
 
   for i, pair in enumerate(pairs):
-    ax = axes[i]
+    ax = axes_flat[i]
     if '_vs_' not in pair:
       continue
     fam1, fam2 = pair.split('_vs_')
@@ -538,7 +540,7 @@ def plot_lcss_pair_distributions(results_path='saved_results/results.csv',
     labels = []
     colors = []
     
-    # Add family 2 within-class first, so it appears at the top/bottom correctly
+    # Add family 2 within-class first
     if len(w2) > 0:
       data.append(w2)
       labels.append(short_names.get(fam2, clean_name(fam2)))
@@ -557,8 +559,8 @@ def plot_lcss_pair_distributions(results_path='saved_results/results.csv',
     if not data:
       continue
       
-    # Plot boxplots
-    bplot = ax.boxplot(data, vert=False, patch_artist=True, labels=labels, showfliers=False)
+    # Plot boxplots with vert=True for y-axis LCSS scores
+    bplot = ax.boxplot(data, vert=True, patch_artist=True, labels=labels, showfliers=False)
     for patch, color in zip(bplot['boxes'], colors):
       patch.set_facecolor(color)
       patch.set_alpha(0.6)
@@ -589,17 +591,23 @@ def plot_lcss_pair_distributions(results_path='saved_results/results.csv',
           
     if pair == 'g_alpha_s_vs_g_alpha_i': title_str = r'G Proteins: G(s) $\alpha$ vs. G(i) $\alpha$'
     
-    ax.set_title(title_str, fontsize=12, fontweight='bold', pad=10)
-    ax.set_xlabel('')
-    for tick in ax.get_yticklabels():
-      tick.set_rotation(90)
-      tick.set_verticalalignment('center')
+    # Increase font size for titles and tick labels
+    ax.set_title(title_str, fontsize=14, fontweight='bold', pad=10)
+    ax.tick_params(axis='both', which='major', labelsize=14)
+    for tick in ax.get_xticklabels():
+      tick.set_rotation(25)
       tick.set_horizontalalignment('center')
-    ax.grid(True, axis='x', linestyle='--', alpha=0.7)
     
+    # Add gridlines on the y-axis
+    ax.grid(True, axis='y', linestyle='--', alpha=0.7)
+    
+  # Add the LCSS Score ylabel only to the leftmost subplots to avoid clutter
+  for row_idx in range(rows):
+    axes[row_idx, 0].set_ylabel('LCSS Score', fontsize=14)
+
   # Hide unused subplots
-  for j in range(i + 1, len(axes)):
-    fig.delaxes(axes[j])
+  for j in range(i + 1, len(axes_flat)):
+    fig.delaxes(axes_flat[j])
     
   plt.tight_layout()
   return fig
