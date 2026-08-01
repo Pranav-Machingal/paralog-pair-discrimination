@@ -60,3 +60,9 @@ python train_topk_classifiers.py --k 7 --metric sv --features 2oaac $REDO_FLAG $
 python train_topk_classifiers.py --k 5 --metric sv --features 2oaac $REDO_FLAG $PAIR_ARG
 python train_topk_classifiers.py --k 3 --metric sv --features 2oaac $REDO_FLAG $PAIR_ARG
 python train_topk_classifiers.py --features 2oaac --k 2 --metric sv $REDO_FLAG $PAIR_ARG
+
+echo -e "\n ## Compute random-k classifier ##\n"
+python train_randomk_classifiers.py --k 10 --features aac $REDO_FLAG $PAIR_ARG
+python train_randomk_classifiers.py --k 7 --features aac $REDO_FLAG $PAIR_ARG
+python train_randomk_classifiers.py --k 5 --features aac $REDO_FLAG $PAIR_ARG
+python train_randomk_classifiers.py --k 3 --features aac $REDO_FLAG $PAIR_ARG
