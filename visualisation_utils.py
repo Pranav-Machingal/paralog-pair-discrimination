@@ -57,7 +57,7 @@ def plot_classification_results(results_df, metric_suffix='Balanced_Accuracy'):
   cols = min(4, n_pairs)
   rows = math.ceil(n_pairs / cols)
   
-  fig, axes = plt.subplots(rows, cols, figsize=(4.2 * cols, 4.2 * rows), squeeze=False)
+  fig, axes = plt.subplots(rows, cols, figsize=(4.2 * cols, 4.2 * rows), squeeze=False, sharey=True)
   axes = axes.flatten()
   
   for i, pair in enumerate(pairs):
@@ -151,7 +151,7 @@ def plot_classification_results(results_df, metric_suffix='Balanced_Accuracy'):
     
     ax.set_ylim(0.2, 1.05)
     ax.set_xlim(-0.5, len(features) - 0.5)
-    ax.set_ylabel('', fontsize=13)
+    ax.set_ylabel('')
     
     # Improve xtick labels
     ax.set_xticks(range(len(features)))
