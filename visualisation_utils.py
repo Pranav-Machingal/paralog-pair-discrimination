@@ -665,8 +665,14 @@ def plot_aa_feature_importance(score_type='mci', feat_group='aac',
       # clf is a pipeline: StandardScaler -> LinearSVC
       coefs = clf.named_steps['linearsvc'].coef_[0]
       for idx, char in zip(pair_df['Feature_Idx'], pair_df['Feature_Name']):
-        # Feature_Idx is the index in the feature vector
-        coef_signs[char] = np.sign(coefs[int(idx)])
+        if feat_group == '2oaac':
+          aa_idx = int(idx)
+          associated_indices = set([aa_idx * 20 + j for j in range(20)] + [i * 20 + aa_idx for i in range(20)])
+          votes = [np.sign(coefs[k]) for k in associated_indices]
+          coef_signs[char] = 1 if sum(votes) >= 0 else -1
+        else:
+          # Feature_Idx is the index in the feature vector
+          coef_signs[char] = np.sign(coefs[int(idx)])
     else:
       # Default to positive if model not found
       coef_signs = {char: 1 for char in pair_df['Feature_Name']}
@@ -686,8 +692,8 @@ def plot_aa_feature_importance(score_type='mci', feat_group='aac',
       
     # Color xticks and bars
     ax.set_xticks(range(len(x_labels)))
-    ax.set_xticklabels(x_labels, fontsize=11)
-    ax.tick_params(axis='y', labelsize=11)
+    ax.set_xticklabels(x_labels, fontsize=14)
+    ax.tick_params(axis='y', labelsize=14)
     for idx, (tick_label, char) in enumerate(zip(ax.get_xticklabels(), x_labels)):
       sign = coef_signs.get(char, 1)
       if sign > 0:
@@ -700,7 +706,7 @@ def plot_aa_feature_importance(score_type='mci', feat_group='aac',
     # Set legend
     pos_patch = mpatches.Patch(color='green', label=f'{pos_class_name}')
     neg_patch = mpatches.Patch(color='red', label=f'{neg_class_name}')
-    ax.legend(handles=[pos_patch, neg_patch], fontsize=11, loc='upper left')
+    ax.legend(handles=[pos_patch, neg_patch], fontsize=14, loc='upper left')
     
     # Format title
     title_str = clean_name(pair).replace(' Vs ', ' vs. ')
@@ -729,11 +735,8 @@ def plot_aa_feature_importance(score_type='mci', feat_group='aac',
           
     if pair == 'g_alpha_s_vs_g_alpha_i': title_str = r'G Proteins: G(s) $\alpha$ vs. G(i) $\alpha$'
     
-    ax.set_title(title_str, fontsize=12, fontweight='bold', pad=10)
-    if i % cols == 0:
-      ax.set_ylabel('Score', fontsize=12)
-    else:
-      ax.set_ylabel('')
+    ax.set_title(title_str, fontsize=15.5, fontweight='bold', pad=10)
+    ax.set_ylabel('')
     ax.grid(True, axis='y', linestyle='--', alpha=0.7)
     
   # Hide unused subplots
