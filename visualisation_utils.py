@@ -57,7 +57,7 @@ def plot_classification_results(results_df, metric_suffix='Balanced_Accuracy'):
   cols = min(4, n_pairs)
   rows = math.ceil(n_pairs / cols)
   
-  fig, axes = plt.subplots(rows, cols, figsize=(4.2 * cols, 4.2 * rows), squeeze=False, sharey=True)
+  fig, axes = plt.subplots(rows, cols, figsize=(4.2 * cols, 2.8 * rows), squeeze=False, sharey=True, sharex=True)
   axes = axes.flatten()
   
   for i, pair in enumerate(pairs):
@@ -153,9 +153,14 @@ def plot_classification_results(results_df, metric_suffix='Balanced_Accuracy'):
     ax.set_xlim(-0.5, len(features) - 0.5)
     ax.set_ylabel('')
     
-    # Improve xtick labels
     ax.set_xticks(range(len(features)))
-    ax.set_xticklabels([feature_names.get(f, f) for f in features], rotation=60, ha='right', fontsize=12)
+    # Keep xtick labels only for the bottom-most subplots in each column
+    if i + cols >= len(pairs):
+      ax.set_xticklabels([feature_names.get(f, f) for f in features], rotation=60, ha='right', fontsize=12)
+      ax.tick_params(axis='x', labelbottom=True)
+    else:
+      ax.set_xticklabels([])
+      ax.tick_params(axis='x', labelbottom=False)
     ax.tick_params(axis='y', labelsize=12)
     ax.set_yticks(np.arange(0.2, 1.1, 0.2))
     ax.set_yticks(np.arange(0.3, 1.1, 0.2), minor=True)
@@ -173,6 +178,13 @@ def plot_classification_results(results_df, metric_suffix='Balanced_Accuracy'):
   # Hide unused subplots
   for j in range(i + 1, len(axes)):
     fig.delaxes(axes[j])
+    
+  import matplotlib.patches as mpatches
+  feature_handles = [
+      mpatches.Patch(color=base_colors[idx], label=feature_names.get(f, f))
+      for idx, f in enumerate(features)
+  ]
+  fig.legend(handles=feature_handles, loc='upper center', bbox_to_anchor=(0.5, 1.02), ncol=len(features), fontsize=12, frameon=False)
     
   plt.tight_layout()
   return fig
