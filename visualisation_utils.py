@@ -490,7 +490,7 @@ def plot_lcss_pair_distributions(results_path='saved_results/results.csv',
   rows = math.ceil(n_pairs / cols)
   
   # Set common y-axis using sharey=True
-  fig, axes = plt.subplots(rows, cols, figsize=(4.5 * cols, 4.0 * rows), squeeze=False, sharey=True)
+  fig, axes = plt.subplots(rows, cols, figsize=(4.5 * cols, 3.2 * rows), squeeze=False, sharey=True)
   axes_flat = axes.flatten()
   
   def clean_name(name):
@@ -527,12 +527,12 @@ def plot_lcss_pair_distributions(results_path='saved_results/results.csv',
     'trypsin': 'Tryp',
     'chymotrypsin': 'Chymo',
     'myoglobin': 'Myo',
-    'gpcr_rhodopsin_like': 'Rh-like',
-    'gpcr_glutamate_like': 'Glu-like',
-    'gpcr_secretin_like': 'Sec-like',
-    'gpcr_lipid': 'Lipid',
-    'gpcr_peptide': 'Peptide',
-    'gpcr_aminergic': 'Aminergic'
+    'gpcr_rhodopsin_like': 'Rh',
+    'gpcr_glutamate_like': 'Glu',
+    'gpcr_secretin_like': 'Sec',
+    'gpcr_lipid': 'Lip',
+    'gpcr_peptide': 'Pep',
+    'gpcr_aminergic': 'Ami'
   }
 
   for i, pair in enumerate(pairs):
@@ -604,10 +604,10 @@ def plot_lcss_pair_distributions(results_path='saved_results/results.csv',
     if pair == 'g_alpha_s_vs_g_alpha_i': title_str = r'G Proteins: G(s) $\alpha$ vs. G(i) $\alpha$'
     
     # Increase font size for titles and tick labels
-    ax.set_title(title_str, fontsize=14, fontweight='bold', pad=10)
-    ax.tick_params(axis='both', which='major', labelsize=14)
+    ax.set_title(title_str, fontsize=16, fontweight='bold', pad=10)
+    ax.tick_params(axis='both', which='major', labelsize=15)
     for tick in ax.get_xticklabels():
-      tick.set_rotation(25)
+      tick.set_rotation(0)
       tick.set_horizontalalignment('center')
     
     # Add gridlines on the y-axis
@@ -615,7 +615,7 @@ def plot_lcss_pair_distributions(results_path='saved_results/results.csv',
     
   # Add the LCSS Score ylabel only to the leftmost subplots to avoid clutter
   for row_idx in range(rows):
-    axes[row_idx, 0].set_ylabel('LCSS Score', fontsize=14)
+    axes[row_idx, 0].set_ylabel('LCSS Score', fontsize=16)
 
   # Hide unused subplots
   for j in range(i + 1, len(axes_flat)):
