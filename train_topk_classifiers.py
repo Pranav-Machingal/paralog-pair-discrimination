@@ -190,6 +190,7 @@ for feat_name in args.features:
     y_test_pred = best_clf.predict(X_test)
     
     train_acc = accuracy_score(y_train, y_train_pred)
+    train_bal_acc = balanced_accuracy_score(y_train, y_train_pred)
     test_acc = accuracy_score(y_test, y_test_pred)
     test_f1 = f1_score(y_test, y_test_pred, average='macro')
     test_bal_acc = balanced_accuracy_score(y_test, y_test_pred)
@@ -207,6 +208,7 @@ for feat_name in args.features:
       'K': args.k,
       'Best_C': best_C,
       'Train_Accuracy': train_acc,
+      'Train_Balanced_Accuracy': train_bal_acc,
       'Val_Balanced_Accuracy': val_acc,
       'Test_Accuracy': test_acc,
       'Test_Macro_F1': test_f1,

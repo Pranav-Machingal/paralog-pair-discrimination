@@ -21,9 +21,8 @@ def plot_classification_results(results_df, metric_suffix='Balanced_Accuracy'):
   metric_suffix (str): The metric to plot. Will look for Train_{metric}, 
                        Val_{metric}, and Test_{metric} columns.
   """
-  # Get unique pairs and features
+  # Get unique pairs
   pairs = results_df['Pair'].unique()
-  features = results_df['Feature'].unique()
   
   # Prettier names for the features to improve xtick labels
   feature_names = {
@@ -36,6 +35,9 @@ def plot_classification_results(results_df, metric_suffix='Balanced_Accuracy'):
     'multilabel': 'Multi-label',
     '2oaac': '2-OAAC'
   }
+  
+  # Only plot for the features that are in feature_names
+  features = [f for f in results_df['Feature'].unique() if f in feature_names]
   
   # Set up base colors for each feature and generate 3 shades (Train, Val, Test)
   base_colors = sns.color_palette("husl", len(features))
@@ -76,8 +78,8 @@ def plot_classification_results(results_df, metric_suffix='Balanced_Accuracy'):
       test_col = f'Test_{metric_suffix}'
       
       scores = [
-        row.get(train_col, row.get('Train_Accuracy', np.nan)), 
-        row.get(val_col, row.get('Val_Balanced_Accuracy', np.nan)), 
+        row.get(train_col, np.nan), 
+        row.get(val_col, np.nan), 
         row.get(test_col, np.nan)
       ]
       

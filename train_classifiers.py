@@ -18,6 +18,8 @@ warnings.filterwarnings("ignore", category=ConvergenceWarning)
 parser = argparse.ArgumentParser(description="Train SVM classifiers for paralog pairs")
 parser.add_argument('--redo', action='store_true', help='Redo all training even if already computed')
 parser.add_argument('--pair', type=str, default=None, help='Specific pair to process (e.g. ldh_a_vs_ldh_b)')
+parser.add_argument('--features', nargs='+', default=None, help='Features to train on (e.g. aac 2oaac)')
+parser.add_argument('--n-jobs', type=int, default=-1, help='Number of jobs to run in parallel for GridSearchCV')
 args = parser.parse_args()
 dataset_dir = 'datasets'
 results_dir = 'saved_results'
@@ -48,8 +50,12 @@ feature_funcs = {
   'conjoint_triad': feature_utils.get_conjoint_triad_composition,
   'taylor': feature_utils.get_taylor_composition,
   'multilabel': feature_utils.get_multilabel_property_composition,
-  '2oaac': lambda seq: feature_utils.get_oaac_features(seq, k=2)
+  '2oaac': lambda seq: feature_utils.get_oaac_features(seq, k=2),
+  '3oaac': lambda seq: feature_utils.get_oaac_features(seq, k=3)
 }
+
+if args.features:
+  feature_funcs = {k: v for k, v in feature_funcs.items() if k in args.features}
 
 groups = {
   'lysozyme_like': ['lysozyme_c', 'alpha_lactalbumin'],
@@ -101,24 +107,19 @@ def load_and_extract(group, family, db):
     
   return features
 
-print("Pre-computing features for all families...")
-family_data = {}
 for group, fam1, fam2 in pairs:
-  for fam in [fam1, fam2]:
-    if fam not in family_data:
-      print(f"  Extracting features for {fam}...")
-      train_feat = load_and_extract(group, fam, 'train')
-      test_feat = load_and_extract(group, fam, 'test')
-      if train_feat is not None and test_feat is not None:
-        family_data[fam] = {'train': train_feat, 'test': test_feat}
-
-for group, fam1, fam2 in pairs:
-  if fam1 not in family_data or fam2 not in family_data:
+  print(f"Extracting features for {fam1} vs {fam2}...")
+  train_feat_1 = load_and_extract(group, fam1, 'train')
+  test_feat_1 = load_and_extract(group, fam1, 'test')
+  train_feat_2 = load_and_extract(group, fam2, 'train')
+  test_feat_2 = load_and_extract(group, fam2, 'test')
+  
+  if train_feat_1 is None or test_feat_1 is None or train_feat_2 is None or test_feat_2 is None:
     print(f"Skipping {fam1} vs {fam2} due to missing data")
     continue
     
   feat_key = list(feature_funcs.keys())[0]
-  if len(family_data[fam1]['test'][feat_key]) < 5 or len(family_data[fam2]['test'][feat_key]) < 5:
+  if len(test_feat_1[feat_key]) < 5 or len(test_feat_2[feat_key]) < 5:
     print(f"Skipping {fam1} vs {fam2} due to insufficient test samples (< 5)")
     continue
     
@@ -137,16 +138,16 @@ for group, fam1, fam2 in pairs:
       
     print(f"  Training {feat_name}...")
     
-    X_train_1 = family_data[fam1]['train'][feat_name]
-    X_train_2 = family_data[fam2]['train'][feat_name]
+    X_train_1 = train_feat_1[feat_name]
+    X_train_2 = train_feat_2[feat_name]
     y_train_1 = np.zeros(len(X_train_1))
     y_train_2 = np.ones(len(X_train_2))
     
     X_train = np.vstack([X_train_1, X_train_2])
     y_train = np.concatenate([y_train_1, y_train_2])
     
-    X_test_1 = family_data[fam1]['test'][feat_name]
-    X_test_2 = family_data[fam2]['test'][feat_name]
+    X_test_1 = test_feat_1[feat_name]
+    X_test_2 = test_feat_2[feat_name]
     y_test_1 = np.zeros(len(X_test_1))
     y_test_2 = np.ones(len(X_test_2))
     
@@ -163,13 +164,13 @@ for group, fam1, fam2 in pairs:
     
     # Stage 1: Coarse search
     coarse_grid = {'linearsvc__C': np.logspace(-3, 3, 7)}
-    grid_coarse = GridSearchCV(clf, coarse_grid, cv=10, scoring='balanced_accuracy', n_jobs=-1)
+    grid_coarse = GridSearchCV(clf, coarse_grid, cv=10, scoring='balanced_accuracy', n_jobs=args.n_jobs)
     grid_coarse.fit(X_train, y_train)
     best_coarse_C = grid_coarse.best_params_['linearsvc__C']
     
     # Stage 2: Fine search
     fine_grid = {'linearsvc__C': np.logspace(np.log10(best_coarse_C) - 1, np.log10(best_coarse_C) + 1, 11)}
-    grid_fine = GridSearchCV(clf, fine_grid, cv=10, scoring='balanced_accuracy', n_jobs=-1)
+    grid_fine = GridSearchCV(clf, fine_grid, cv=10, scoring='balanced_accuracy', n_jobs=args.n_jobs)
     grid_fine.fit(X_train, y_train)
     
     best_clf = grid_fine.best_estimator_
@@ -180,6 +181,7 @@ for group, fam1, fam2 in pairs:
     y_test_pred = best_clf.predict(X_test)
     
     train_acc = accuracy_score(y_train, y_train_pred)
+    train_bal_acc = balanced_accuracy_score(y_train, y_train_pred)
     test_acc = accuracy_score(y_test, y_test_pred)
     test_f1 = f1_score(y_test, y_test_pred, average='macro')
     test_bal_acc = balanced_accuracy_score(y_test, y_test_pred)
@@ -195,6 +197,7 @@ for group, fam1, fam2 in pairs:
       'Feature': feat_name,
       'Best_C': best_C,
       'Train_Accuracy': train_acc,
+      'Train_Balanced_Accuracy': train_bal_acc,
       'Val_Balanced_Accuracy': val_acc,
       'Test_Accuracy': test_acc,
       'Test_Macro_F1': test_f1,
