@@ -68,7 +68,8 @@ groups = {
   'ldh': ['ldh_a', 'ldh_b'],
   'g_alpha': ['g_alpha_s', 'g_alpha_i'],
   'cdk': ['cdk1', 'cdk2'],
-  'shsp': ['alpha_crystallin', 'shsp_other']
+  'shsp': ['alpha_crystallin', 'shsp_other'],
+  'nsat': ['c3_nsat', 'c4_nsat']
 }
 
 gpcr_super = ['gpcr_rhodopsin_like', 'gpcr_glutamate_like', 'gpcr_secretin_like']

@@ -25,7 +25,7 @@ fi
 echo -e "## Downloading datasets ##\n"
 python download_datasets.py --workers 20 $REDO_FLAG $PAIR_ARG
 
-echo -e "\n ## Train classifiers for all features (including 2-OAAC) ##\n"
+echo -e "\n ## Train classifiers for all features ##\n"
 python train_classifiers.py $REDO_FLAG $PAIR_ARG
 
 echo -e "\n ## LCSS score computation ##\n"
@@ -66,3 +66,6 @@ python train_randomk_classifiers.py --k 10 --features aac $REDO_FLAG $PAIR_ARG
 python train_randomk_classifiers.py --k 7 --features aac $REDO_FLAG $PAIR_ARG
 python train_randomk_classifiers.py --k 5 --features aac $REDO_FLAG $PAIR_ARG
 python train_randomk_classifiers.py --k 3 --features aac $REDO_FLAG $PAIR_ARG
+
+echo -e "\n ## Compute Profile HMM baseline ##\n"
+python run_hmm_baseline.py $REDO_FLAG $PAIR_ARG

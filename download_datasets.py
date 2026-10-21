@@ -106,6 +106,10 @@ families = {
   'shsp': {
     'alpha_crystallin': '(protein_name:"alpha-crystallin") AND (family:"small heat shock protein (hsp20) family") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)',
     'shsp_other': '(family:"small heat shock protein (hsp20) family") NOT (protein_name:"alpha-crystallin") AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) NOT (annotation_score:2)'
+  },
+  'nsat': {
+    'c3_nsat': '(xref:pfam-PF01041) AND (ec:2.6.1.89 OR ec:2.6.1.90 OR ec:2.6.1.98 OR ec:2.6.1.106 OR ec:2.6.1.122 OR gene_exact:wbpE OR gene_exact:desV OR gene_exact:fdtB OR gene_exact:evaB OR gene_exact:megDII OR gene_exact:ravAMT OR gene_exact:qdtB OR gene_exact:wlaRG OR gene_exact:tylB OR gene_exact:eryCI OR gene_exact:oleN2 OR gene_exact:dnrJ OR gene_exact:dnmJ OR gene_exact:kijD2) AND NOT (ec:2.6.1.33 OR ec:2.6.1.34 OR ec:2.6.1.59 OR ec:2.6.1.87 OR ec:2.6.1.92 OR ec:2.6.1.102 OR ec:2.6.1.110 OR ec:2.6.1.50 OR ec:2.6.1.100 OR ec:2.6.1.104 OR ec:2.6.1.109 OR gene_exact:wbdK OR gene_exact:colD OR gene_exact:rfbH OR gene_exact:ascC OR gene_exact:spnQ) AND length:[340 TO 430] AND fragment:false AND active:true',
+    'c4_nsat': '(xref:pfam-PF01041) AND (ec:2.6.1.33 OR ec:2.6.1.34 OR ec:2.6.1.59 OR ec:2.6.1.87 OR ec:2.6.1.92 OR ec:2.6.1.102 OR ec:2.6.1.110 OR gene_exact:desI OR gene_exact:spnR OR gene_exact:wecE OR gene_exact:vioA OR gene_exact:legC OR gene_exact:pseC OR gene_exact:pam OR gene_exact:perA OR gene_exact:rfbE OR gene_exact:epsN OR gene_exact:pglC OR gene_exact:weeJ OR gene_exact:pglE OR gene_exact:arnB OR gene_exact:pmrH OR gene_exact:eryCIV OR gene_exact:oleNI OR gene_exact:kijD7) AND NOT (ec:2.6.1.89 OR ec:2.6.1.90 OR ec:2.6.1.98 OR ec:2.6.1.106 OR ec:2.6.1.122 OR ec:2.6.1.50 OR ec:2.6.1.100 OR ec:2.6.1.104 OR ec:2.6.1.109 OR gene_exact:wbdK OR gene_exact:colD OR gene_exact:rfbH OR gene_exact:ascC OR gene_exact:spnQ) AND length:[340 TO 430] AND fragment:false AND active:true'
   }
 }
 

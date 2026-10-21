@@ -35,7 +35,8 @@ def main():
   'ldh': ['ldh_a', 'ldh_b'],
     'g_alpha': ['g_alpha_s', 'g_alpha_i'],
     'cdk': ['cdk1', 'cdk2'],
-    'shsp': ['alpha_crystallin', 'shsp_other']
+    'shsp': ['alpha_crystallin', 'shsp_other'],
+    'nsat': ['c3_nsat', 'c4_nsat']
   }
   gpcr_super = ['gpcr_rhodopsin_like', 'gpcr_glutamate_like', 'gpcr_secretin_like']
   gpcr_sub = ['gpcr_lipid', 'gpcr_peptide', 'gpcr_aminergic']
@@ -51,10 +52,14 @@ def main():
   
   pair_map = {p[0]: (p[1], p[2], p[3]) for p in all_possible_pairs}
   
-  results_df = pd.read_csv(f'{results_dir}/results.csv')
-  pairs = results_df[results_df['Feature'] == 'aac']['Pair'].unique()
   if args.pair:
-    pairs = [p for p in pairs if p == args.pair]
+    pairs = [args.pair] if args.pair in pair_map else []
+  else:
+    if os.path.exists(f'{results_dir}/results.csv'):
+      results_df = pd.read_csv(f'{results_dir}/results.csv')
+      pairs = results_df[results_df['Feature'] == 'aac']['Pair'].unique()
+    else:
+      pairs = list(pair_map.keys())
   
   def load_seqs_and_ids(group, family):
     train_path = f'{dataset_dir}/{group}/{family}_train.csv'

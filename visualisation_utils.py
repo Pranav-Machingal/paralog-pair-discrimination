@@ -497,10 +497,12 @@ def plot_lcss_pair_distributions(results_path='saved_results/results.csv',
   
   def clean_name(name):
     title = name.replace('_', ' ').title()
-    title = title.replace('Gpcr', 'GPCR').replace('Cdk', 'CDK').replace('Shsp', 'sHSP').replace('Ldh', 'LDH').replace(' Like', '')
+    title = title.replace('Gpcr', 'GPCR').replace('Cdk', 'CDK').replace('Shsp', 'sHSP').replace('Ldh', 'LDH').replace(' Like', '').replace('Nsat', 'NSAT')
     title = title.replace('Alpha', r'$\alpha$').replace('Beta', r'$\beta$').replace('Gamma', r'$\gamma$')
     if name == 'g_alpha_s': title = r'G(s) $\alpha$'
     elif name == 'g_alpha_i': title = r'G(i) $\alpha$'
+    elif name == 'c3_nsat': title = 'C3 NSAT'
+    elif name == 'c4_nsat': title = 'C4 NSAT'
     return title
 
   short_names = {
@@ -534,7 +536,9 @@ def plot_lcss_pair_distributions(results_path='saved_results/results.csv',
     'gpcr_secretin_like': 'Sec',
     'gpcr_lipid': 'Lip',
     'gpcr_peptide': 'Pep',
-    'gpcr_aminergic': 'Ami'
+    'gpcr_aminergic': 'Ami',
+    'c3_nsat': 'C3-NSAT',
+    'c4_nsat': 'C4-NSAT'
   }
 
   for i, pair in enumerate(pairs):
