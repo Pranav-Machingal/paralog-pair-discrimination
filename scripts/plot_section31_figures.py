@@ -91,11 +91,11 @@ def plot_full_vs_sp_dumbbell(full_df, sp_df, out_path):
   y_pos = np.arange(len(ordered_pairs))[::-1]
 
   fig, (ax1, ax2) = plt.subplots(
-    1, 2, figsize=(13.2, 7.6), gridspec_kw={'width_ratios': [1.38, 1.0]}
+    1, 2, figsize=(13.4, 5.75), gridspec_kw={'width_ratios': [1.38, 1.0]}
   )
 
   # Panel (a): Paired dumbbell plot (Profile HMM vs. 3-OAAC)
-  offset = 0.17
+  offset = 0.20
   for y, pair in zip(y_pos, ordered_pairs):
     if y % 2 == 0:
       ax1.axhspan(y - 0.5, y + 0.5, color='#F4F6F7', zorder=0)
@@ -104,39 +104,39 @@ def plot_full_vs_sp_dumbbell(full_df, sp_df, out_path):
     f_hmm = pf.loc[pair, 'profile_hmm']
     s_hmm = ps.loc[pair, 'profile_hmm']
     ax1.plot([f_hmm, s_hmm], [y + offset, y + offset],
-             color=FEAT_COLORS['profile_hmm'], lw=1.8, alpha=0.85, zorder=2)
-    ax1.scatter(f_hmm, y + offset, s=34, facecolor='white',
-                edgecolor=FEAT_COLORS['profile_hmm'], lw=1.4, zorder=3)
-    ax1.scatter(s_hmm, y + offset, s=36, color=FEAT_COLORS['profile_hmm'],
-                edgecolor='white', lw=0.4, zorder=4)
+             color=FEAT_COLORS['profile_hmm'], lw=1.55, alpha=0.85, zorder=2)
+    ax1.scatter(f_hmm, y + offset, s=26, facecolor='white',
+                edgecolor=FEAT_COLORS['profile_hmm'], lw=1.25, zorder=3)
+    ax1.scatter(s_hmm, y + offset, s=28, color=FEAT_COLORS['profile_hmm'],
+                edgecolor='white', lw=0.35, zorder=4)
 
     # 3-OAAC
     f_3o = pf.loc[pair, '3oaac']
     s_3o = ps.loc[pair, '3oaac']
     ax1.plot([f_3o, s_3o], [y - offset, y - offset],
-             color=FEAT_COLORS['3oaac'], lw=1.8, alpha=0.85, zorder=2)
-    ax1.scatter(f_3o, y - offset, s=34, facecolor='white',
-                edgecolor=FEAT_COLORS['3oaac'], lw=1.4, zorder=3)
-    ax1.scatter(s_3o, y - offset, s=36, color=FEAT_COLORS['3oaac'],
-                edgecolor='white', lw=0.4, zorder=4)
+             color=FEAT_COLORS['3oaac'], lw=1.55, alpha=0.85, zorder=2)
+    ax1.scatter(f_3o, y - offset, s=26, facecolor='white',
+                edgecolor=FEAT_COLORS['3oaac'], lw=1.25, zorder=3)
+    ax1.scatter(s_3o, y - offset, s=28, color=FEAT_COLORS['3oaac'],
+                edgecolor='white', lw=0.35, zorder=4)
 
   ax1.set_yticks(y_pos)
-  ax1.set_yticklabels([PAIR_LABELS[p] for p in ordered_pairs], fontsize=8.4)
+  ax1.set_yticklabels([PAIR_LABELS[p] for p in ordered_pairs], fontsize=7.6)
   ax1.set_xlim(0.52, 1.02)
   ax1.set_ylim(-0.6, len(ordered_pairs) - 0.4)
-  ax1.set_xlabel('Test AM Score (Balanced Accuracy)', fontsize=10, fontweight='bold')
-  ax1.set_title('(a) Full vs. Swiss-Prot-Only Shift (24 Pairs)', fontsize=11, fontweight='bold', pad=10)
+  ax1.set_xlabel('Test AM Score (Balanced Accuracy)', fontsize=9.5, fontweight='bold')
+  ax1.set_title('(a) Full vs. Swiss-Prot-Only Shift (24 Pairs)', fontsize=10.5, fontweight='bold', pad=7)
   ax1.grid(axis='x', linestyle='--', alpha=0.45, zorder=1)
 
   legend_a = [
-    mlines.Line2D([], [], color=FEAT_COLORS['profile_hmm'], lw=1.8, label='Profile HMM'),
-    mlines.Line2D([], [], color=FEAT_COLORS['3oaac'], lw=1.8, label='3-OAAC SVM'),
+    mlines.Line2D([], [], color=FEAT_COLORS['profile_hmm'], lw=1.6, label='Profile HMM'),
+    mlines.Line2D([], [], color=FEAT_COLORS['3oaac'], lw=1.6, label='3-OAAC SVM'),
     mlines.Line2D([], [], marker='o', color='none', markerfacecolor='white',
-                  markeredgecolor='#444444', markeredgewidth=1.4, markersize=6, label='Full UniProtKB'),
+                  markeredgecolor='#444444', markeredgewidth=1.3, markersize=5.5, label='Full UniProtKB'),
     mlines.Line2D([], [], marker='o', color='none', markerfacecolor='#444444',
-                  markeredgecolor='white', markersize=6.2, label='Swiss-Prot only'),
+                  markeredgecolor='white', markersize=5.7, label='Swiss-Prot only'),
   ]
-  ax1.legend(handles=legend_a, loc='lower left', fontsize=8.0, frameon=True,
+  ax1.legend(handles=legend_a, loc='lower left', fontsize=7.4, frameon=True,
              facecolor='white', edgecolor='#D0D3D4', framealpha=0.95)
 
   # Panel (b): Summary across all 6 methods (Full vs. SP dots + mean ± s.d.)
@@ -168,35 +168,35 @@ def plot_full_vs_sp_dumbbell(full_df, sp_df, out_path):
                  markerfacecolor=color, markeredgecolor='white', markeredgewidth=0.6,
                  ecolor=color, elinewidth=1.8, capsize=3.5, zorder=5)
 
-    # Mean Δ annotation placed cleanly above the highest error-bar cap (0.978 + 0.060 = 1.038)
-    ax2.text(x_centers[idx], 1.055, f'$\\Delta$={delta:+.3f}', ha='center', va='bottom',
-             fontsize=7.6, color=color if feat == 'profile_hmm' else '#333333',
+    # Mean Δ annotation placed cleanly above the highest error-bar cap
+    ax2.text(x_centers[idx], 1.050, f'$\\Delta$={delta:+.3f}', ha='center', va='bottom',
+             fontsize=7.3, color=color if feat == 'profile_hmm' else '#333333',
              fontweight='bold' if feat == 'profile_hmm' else 'normal')
 
   ax2.axhline(ps['profile_hmm'].mean(), color=FEAT_COLORS['profile_hmm'],
               linestyle='--', lw=1.0, alpha=0.65, zorder=1)
   ax2.set_xticks(x_centers)
-  ax2.set_xticklabels([FEAT_LABELS[f] for f in CORE_ORDER], rotation=25, ha='right', fontsize=9)
-  ax2.set_ylim(0.52, 1.105)
+  ax2.set_xticklabels([FEAT_LABELS[f] for f in CORE_ORDER], rotation=20, ha='right', fontsize=8.6)
+  ax2.set_ylim(0.535, 1.095)
   ax2.set_xlim(-0.55, len(CORE_ORDER) - 0.45)
-  ax2.set_ylabel('Test AM Score (Balanced Accuracy)', fontsize=10, fontweight='bold')
-  ax2.set_title('(b) All 6 Models: Mean $\\pm$ s.d. Across 24 Pairs', fontsize=11, fontweight='bold', pad=10)
+  ax2.set_ylabel('Test AM Score (Balanced Accuracy)', fontsize=9.5, fontweight='bold')
+  ax2.set_title('(b) All 6 Models: Mean $\\pm$ s.d. Across 24 Pairs', fontsize=10.5, fontweight='bold', pad=7)
   ax2.grid(axis='y', linestyle='--', alpha=0.45, zorder=1)
 
   legend_b = [
     mlines.Line2D([], [], marker='o', color='#444444', markerfacecolor='white',
-                  markeredgewidth=1.6, linestyle='None', markersize=6.5, label='Full UniProtKB'),
+                  markeredgewidth=1.5, linestyle='None', markersize=6.0, label='Full UniProtKB'),
     mlines.Line2D([], [], marker='o', color='#444444', markerfacecolor='#444444',
-                  markeredgecolor='white', linestyle='None', markersize=6.8, label='Swiss-Prot only'),
+                  markeredgecolor='white', linestyle='None', markersize=6.2, label='Swiss-Prot only'),
     mlines.Line2D([], [], color=FEAT_COLORS['profile_hmm'], linestyle='--', lw=1.0,
                   label=f"SP HMM mean ({ps['profile_hmm'].mean():.3f})"),
   ]
-  ax2.legend(handles=legend_b, loc='lower right', fontsize=8.0, frameon=True,
+  ax2.legend(handles=legend_b, loc='lower right', fontsize=7.5, frameon=True,
              facecolor='white', edgecolor='#D0D3D4', framealpha=0.95)
 
-  fig.tight_layout(w_pad=2.2)
+  fig.tight_layout(w_pad=2.0)
   os.makedirs(os.path.dirname(out_path), exist_ok=True)
-  fig.savefig(out_path, dpi=300, bbox_inches='tight')
+  fig.savefig(out_path, dpi=300, bbox_inches='tight', pad_inches=0.06)
   plt.close(fig)
   print(f'Saved {out_path}')
 
@@ -212,7 +212,7 @@ def plot_topk_mci_curves(sp_df, tk_df, out_path):
   x_labels = ['3', '5', '7', '10', '20 (Full)']
   feat_order = ['3oaac', 'tpc', '2oaac', 'dpc', 'aac']
 
-  fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.9), gridspec_kw={'width_ratios': [1.05, 1.0]})
+  fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.4, 3.65), gridspec_kw={'width_ratios': [1.05, 1.0]})
 
   hmm_sp_mean = float(sp_df[sp_df['Feature'] == 'profile_hmm']['Test_Balanced_Accuracy'].mean())
   ax1.axhline(hmm_sp_mean, color=FEAT_COLORS['profile_hmm'], linestyle='--', lw=1.2,
@@ -227,17 +227,17 @@ def plot_topk_mci_curves(sp_df, tk_df, out_path):
     full_val = float(sp_df[sp_df['Feature'] == feat]['Test_Balanced_Accuracy'].mean())
     means.append(full_val)
     ax1.plot(x_pos, means, color=FEAT_COLORS[feat], marker=markers[feat],
-             markersize=6.2, lw=2.0, label=FEAT_LABELS[feat], zorder=3)
+             markersize=5.6, lw=1.9, label=FEAT_LABELS[feat], zorder=3)
 
   ax1.set_xticks(x_pos)
-  ax1.set_xticklabels(x_labels, fontsize=9.5)
-  ax1.set_xlabel('Top-$k$ MCI-Ranked Amino Acids', fontsize=10, fontweight='bold')
-  ax1.set_ylabel('Mean Test AM Score (24 Pairs)', fontsize=10, fontweight='bold')
-  ax1.set_ylim(0.70, 0.975)
-  ax1.set_title('(a) Mean Performance vs. Subset Size $k$', fontsize=11, fontweight='bold', pad=10)
+  ax1.set_xticklabels(x_labels, fontsize=9.0)
+  ax1.set_xlabel('Top-$k$ MCI-Ranked Amino Acids', fontsize=9.5, fontweight='bold')
+  ax1.set_ylabel('Mean Test AM Score (24 Pairs)', fontsize=9.5, fontweight='bold')
+  ax1.set_ylim(0.75, 0.975)
+  ax1.set_title('(a) Mean Performance vs. Subset Size $k$', fontsize=10.5, fontweight='bold', pad=7)
   ax1.grid(True, linestyle='--', alpha=0.45, zorder=0)
-  ax1.legend(loc='lower right', fontsize=8.2, frameon=True,
-             facecolor='white', edgecolor='#D0D3D4', framealpha=0.95)
+  ax1.legend(loc='lower right', ncol=2, fontsize=7.6, frameon=True,
+             facecolor='white', edgecolor='#D0D3D4', framealpha=0.95, columnspacing=1.0)
 
   # Panel (b): Selected rescue cases (high-dimensional overfitting mitigation)
   rescue_cases = [
@@ -254,21 +254,21 @@ def plot_topk_mci_curves(sp_df, tk_df, out_path):
       vals.append(float(v))
     full_v = float(sp_df[(sp_df['Pair'] == pair) & (sp_df['Feature'] == feat)]['Test_Balanced_Accuracy'].iloc[0])
     vals.append(full_v)
-    ax2.plot(x_pos, vals, color=color, marker=marker, markersize=6.0, lw=1.9, label=label, zorder=3)
+    ax2.plot(x_pos, vals, color=color, marker=marker, markersize=5.5, lw=1.85, label=label, zorder=3)
 
   ax2.set_xticks(x_pos)
-  ax2.set_xticklabels(x_labels, fontsize=9.5)
-  ax2.set_xlabel('Top-$k$ MCI-Ranked Amino Acids', fontsize=10, fontweight='bold')
-  ax2.set_ylabel('Test AM Score', fontsize=10, fontweight='bold')
-  ax2.set_ylim(0.55, 1.03)
-  ax2.set_title('(b) Rescue of Small-Sample Overfitting Cases', fontsize=11, fontweight='bold', pad=10)
+  ax2.set_xticklabels(x_labels, fontsize=9.0)
+  ax2.set_xlabel('Top-$k$ MCI-Ranked Amino Acids', fontsize=9.5, fontweight='bold')
+  ax2.set_ylabel('Test AM Score', fontsize=9.5, fontweight='bold')
+  ax2.set_ylim(0.555, 1.03)
+  ax2.set_title('(b) Rescue of Small-Sample Overfitting Cases', fontsize=10.5, fontweight='bold', pad=7)
   ax2.grid(True, linestyle='--', alpha=0.45, zorder=0)
-  ax2.legend(loc='lower left', fontsize=8.0, frameon=True,
-             facecolor='white', edgecolor='#D0D3D4', framealpha=0.95)
+  ax2.legend(loc='lower left', ncol=2, fontsize=7.2, frameon=True,
+             facecolor='white', edgecolor='#D0D3D4', framealpha=0.95, columnspacing=0.9, handlelength=1.6)
 
-  fig.tight_layout(w_pad=2.2)
+  fig.tight_layout(w_pad=2.0)
   os.makedirs(os.path.dirname(out_path), exist_ok=True)
-  fig.savefig(out_path, dpi=300, bbox_inches='tight')
+  fig.savefig(out_path, dpi=300, bbox_inches='tight', pad_inches=0.06)
   plt.close(fig)
   print(f'Saved {out_path}')
 

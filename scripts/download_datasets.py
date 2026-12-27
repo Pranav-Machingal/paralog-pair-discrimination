@@ -113,20 +113,20 @@ families = {
   },
   'ldh': {
     'ldh_a': (
-      '((gene:ldha OR gene:"ldh-a" OR gene:ldhm OR gene:"ldh-m" OR gene:ldh1 OR gene:"ldh-1") '
-      'OR (protein_name:"lactate dehydrogenase A*" OR protein_name:"LDH-A" OR protein_name:"LDH muscle*" OR protein_name:"lactate dehydrogenase M*")) '
-      'AND (family:"ldh mdh superfamily" OR xref:interpro-IPR001557 OR ec:1.1.1.27) '
+      '((gene:LDHA OR gene:"LDH-A" OR gene:LDHM OR gene:"LDH-M") '
+      'OR (protein_name:"L-lactate dehydrogenase A chain" OR protein_name:"LDH muscle")) '
+      'AND (taxonomy_id:7742) AND (ec:1.1.1.27) '
       'AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) '
-      'AND NOT (gene:ldhb OR gene:ldhh OR gene:ldhc OR gene:ldhd '
-      'OR protein_name:"*lactate dehydrogenase B*" OR protein_name:"*lactate dehydrogenase C*" OR protein_name:"*D-lactate*")'
+      'AND NOT (gene:LDHB OR gene:"LDH-B" OR gene:LDHH OR gene:"LDH-H" OR gene:LDHC OR gene:LDHD OR gene:LDHAL6A OR gene:LDHAL6B '
+      'OR protein_name:"L-lactate dehydrogenase B" OR protein_name:"L-lactate dehydrogenase C" OR protein_name:"D-lactate")'
     ),
     'ldh_b': (
-      '((gene:ldhb OR gene:"ldh-b" OR gene:ldhh OR gene:"ldh-h" OR gene:ldh2 OR gene:"ldh-2") '
-      'OR (protein_name:"lactate dehydrogenase B*" OR protein_name:"LDH-B" OR protein_name:"LDH heart*" OR protein_name:"lactate dehydrogenase H*")) '
-      'AND (family:"ldh mdh superfamily" OR xref:interpro-IPR001557 OR ec:1.1.1.27) '
+      '((gene:LDHB OR gene:"LDH-B" OR gene:LDHH OR gene:"LDH-H") '
+      'OR (protein_name:"L-lactate dehydrogenase B chain" OR protein_name:"LDH heart")) '
+      'AND (taxonomy_id:7742) AND (ec:1.1.1.27) '
       'AND (fragment:false) NOT (existence:4) NOT (existence:5) NOT (annotation_score:1) '
-      'AND NOT (gene:ldha OR gene:ldhm OR gene:ldhc OR gene:ldhd '
-      'OR protein_name:"*lactate dehydrogenase A*" OR protein_name:"*lactate dehydrogenase C*" OR protein_name:"*D-lactate*")'
+      'AND NOT (gene:LDHA OR gene:"LDH-A" OR gene:LDHM OR gene:"LDH-M" OR gene:LDHC OR gene:LDHD OR gene:LDHAL6A OR gene:LDHAL6B '
+      'OR protein_name:"L-lactate dehydrogenase A" OR protein_name:"L-lactate dehydrogenase C" OR protein_name:"D-lactate")'
     )
   },
   'g_alpha': {
