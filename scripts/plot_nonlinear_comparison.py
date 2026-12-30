@@ -246,14 +246,15 @@ def main():
   os.makedirs(out_dir, exist_ok=True)
   out_path = os.path.join(out_dir, 'swissprot_nonlinear_vs_linear.png')
   paper_fig_dir = os.path.join(BASE_DIR, 'paralog-paper', 'review_commons', 'Figures')
-  os.makedirs(paper_fig_dir, exist_ok=True)
-  paper_path = os.path.join(paper_fig_dir, 'swissprot_nonlinear_vs_linear.png')
-
   fig.savefig(out_path, dpi=300, bbox_inches='tight', pad_inches=0.06)
   plt.close(fig)
-  with open(out_path, 'rb') as f_in, open(paper_path, 'wb') as f_out:
-    f_out.write(f_in.read())
-  print(f'Saved {out_path} and copied to {paper_path}')
+  if os.path.isdir(paper_fig_dir):
+    paper_path = os.path.join(paper_fig_dir, 'swissprot_nonlinear_vs_linear.png')
+    with open(out_path, 'rb') as f_in, open(paper_path, 'wb') as f_out:
+      f_out.write(f_in.read())
+    print(f'Saved {out_path} and copied to {paper_path}')
+  else:
+    print(f'Saved {out_path}')
 
 
 if __name__ == '__main__':

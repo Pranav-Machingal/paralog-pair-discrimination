@@ -93,8 +93,11 @@ def main():
   plt.close(fig)
 
   paper_fig = os.path.join(BASE_DIR, 'paralog-paper', 'review_commons', 'Figures', 'swissprot_topk_vs_random.png')
-  shutil.copy2(out_fig, paper_fig)
-  print(f'Saved {out_fig} and copied to {paper_fig}')
+  if os.path.isdir(os.path.dirname(paper_fig)):
+    shutil.copy2(out_fig, paper_fig)
+    print(f'Saved {out_fig} and copied to {paper_fig}')
+  else:
+    print(f'Saved {out_fig}')
 
 
 if __name__ == '__main__':

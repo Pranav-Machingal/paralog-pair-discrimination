@@ -1,83 +1,129 @@
-# Sequence Composition Based Features Can Distinguish Paralogous Proteins
+# Alignment-Free Sequence Composition Features Can Distinguish Paralogous Proteins
 
-This repository contains the codebase and data pipeline for differentiating highly homologous paralogous proteins using minimal sequence composition features (such as amino acid composition (AAC) and 2-ordered amino acid composition (2-OAAC)). 
+Code, preprocessed splits, final result tables, and plotting/structure assets for reproducing the experiments in:
 
-Instead of relying on traditional homology-based sequence alignment, this project frames the problem as a machine learning classification task using linear support vector machines (SVMs). We use marginal contribution feature importance (MCI) to discover the specific amino acids driving this functional divergence. By mapping these discriminative features onto 3D protein structures, we can computationally identify critical functional loci (such as oligomerisation interfaces), thereby providing a scalable method to guide future site-directed mutagenesis experiments.
+> **Alignment-free sequence composition based features can distinguish paralogous proteins**  
+> Pranav Machingal, Rakesh Busi, Nandyala Hemachandra, and Petety V Balaji (IIT Bombay)
 
-## Repository Structure
+## Benchmark Overview
+- **24 paralog pairs** spanning **39 protein families** retrieved from UniProtKB (`2026_04`, 4 November 2026; Swiss-Prot-anchored $3\sigma$ length bounds + exact connected-components MMseqs2 redundancy filtering).
+- **Primary benchmark (Swiss-Prot only, MMseqs2@0.95):** `9,119` pair-rows across 24 pairs under **5-fold strict species-disjoint CV** (`datasets_v2/sp_mm95_splits/`).
+- **Supplementary scaling check (Full UniProtKB = Swiss-Prot + TrEMBL, MMseqs2@0.90):** `83,328` pair-rows across 24 pairs under 5-fold strict species-disjoint CV (`datasets_v2/species_splits/`).
+- **Metric:** Balanced accuracy (AM score, arithmetic mean of class-wise recall) reported across the 5 outer folds.
+- **Representations:** Order-free `AAC` (20d), contiguous `DPC` (400d) and `TPC` (8,000d), non-contiguous `2-OAAC` (400d) and `3-OAAC` (8,000d), and frozen mean-pooled `ESM-C 600M` embeddings (1,152d), benchmarked against leak-free inner-CV-tuned Profile HMMs (`--max`) and non-linear kernel SVMs (`RBF`, `Poly-2`, `Poly-3`, and inner-CV `Best NL*`).
 
-### Core Package (`src/`)
-* **`src/config.py`**: Centralized definitions for 21 paralog pairs, family groupings, and directory paths.
-* **`src/features/`**: Feature extraction routines:
-  * `composition.py`: AAC, 4-group, 6-group, Dayhoff, Conjoint Triad, Taylor, and Multilabel composition.
-  * `oaac.py`: $k$-ordered amino acid composition ($k$-OAAC, e.g. 2-OAAC 400d, 3-OAAC 8000d).
-  * `peptide.py`: Dipeptide Composition (DPC, 400d) and Tripeptide Composition (TPC, 8000d).
-  * `composite.py`: Concatenated composition features (e.g. DPC + 2-OAAC, 800d).
-* **`src/data/`**:
-  * `split.py`: Protocol A strict species-disjoint splitting ($S_{\text{train}} \cap S_{\text{test}} = \emptyset$) and joint MMseqs2 cluster splitting.
-* **`src/models/`**:
-  * `svm.py`: LinearSVC supporting both `cuml` (GPU) and `sklearn` (CPU) with adaptive hardware dispatch, standardized feature pipelines, parameterized class loss weights $\{0: \alpha, 1: 1-\alpha\}$, and 2-stage coarse-to-fine $(C, \alpha)$ grid search.
-  * `hmm.py`: Profile HMM baseline generation, decision hyperparameter tuning ($\theta, \gamma$, score type), and competitive log-odds evaluation using Clustal Omega and HMMER3.
-* **`src/scoring/`**:
-  * `jax_scorer.py`: GPU-batched L-BFGS optimizer via `jaxopt` for instant MCI and Shapley Value (SVEA) feature importance across 20 amino acids (spans 400d dipeptide space for 2-OAAC and DPC).
-  * `gurobi_scorer.py`: CPU Gurobi dual-simplex fallback.
-  * `lcss.py`: Numba-accelerated pairwise Longest Common Subsequence Score (LCSS) computation.
-* **`src/visualization/`**: Specialized plotting and metric visualization functions.
-
-### Execution Scripts (`scripts/`)
-* **`scripts/create_species_splits.py`**: Generates 5-fold strict species-disjoint cross-validation splits (Protocol A, $S_{\text{train}} \cap S_{\text{test}} = \emptyset$) with co-occurring species balanced across folds.
-* **`scripts/run_cluster_splits.py`**: Generates legacy 5-fold MMseqs2 cluster-aware cross-validation splits.
-* **`scripts/train_models.py`**: Trains SVM classifiers across 5-fold CV (default: Protocol A species-disjoint) with $(C, \alpha)$ coarse-to-fine tuning.
-* **`scripts/compute_feature_scores.py`**: Computes MCI and Shapley Values using GPU-batched JAXopt for AAC, 2-OAAC, and DPC.
-* **`scripts/train_topk.py`**: Trains linear SVMs on top-$k$ ($k \in \{3, 5, 7, 10\}$) discriminative features for AAC, 2-OAAC ($k^2$ features), and DPC ($k^2$ features).
-* **`scripts/run_hmm.py`**: Profile HMM baseline evaluation across 5-fold CV (default: Protocol A species-disjoint) with Tier-1 decision tuning.
-* **`scripts/compute_lcss.py`**: LCSS similarity matrix computation.
-
-### Notebooks & Documentation
-* **`notebooks/results_visualisation.ipynb`**: Metric visualisations and comparison figures.
-* **`notebooks/Structure_analysis.ipynb`**: Structural localization of top-ranked amino acids mapped onto 3D structures.
-* **`saved_results/`**: All output CSVs reporting mean and standard deviations for Accuracy, Balanced Accuracy, and Macro F1 across Train, Val, Test, and Species-Matched Test sets.
-
-## Setup & Installation
-
-1. Create a conda environment using the provided environment file:
-   ```bash
-   conda env create -f environment.yml
-   conda activate afs
-   ```
-
-2. Download and prepare the datasets:
-   ```bash
-   python scripts/download_datasets.py
-   python scripts/run_cluster_splits.py
-   ```
-
-## Running the Pipeline
-
-The complete benchmark pipeline can be run with the single root orchestration script:
-```bash
-./run_pipeline.sh
+## Repository Layout
+```text
+src/                                  # Core package (config, splitting, features, SVMs, HMM, JAX MCI)
+scripts/                              # 17 scripts reproducing main & supplementary results/figures
+tests/                                # Unit tests
+docs/                                 # Technical documentation & Supplementary_File_1.pdf
+datasets_v2/
+  dataset_info_v2.csv                 # Pair/family summary metadata
+  uniprot_release.json                # UniProtKB release metadata (2026_04)
+  sp_mm95_splits/                     # Primary Swiss-Prot-only 5-fold species-disjoint splits (24 pairs)
+  species_splits/                     # Supplementary Full UniProtKB 5-fold species-disjoint splits (24 pairs)
+saved_classifiers_v2_sp_mm95_gram/    # 24 AAC linear Gram SVM splits (for AFS signs & Table 5)
+saved_results/
+  v2_sp_mm95_gram/                    # Self-contained primary Swiss-Prot-only outputs
+    results_linear_svm.csv            # 5 composition linear Gram SVMs (Table 2, Table 3)
+    results_esmc.csv                  # ESM-C 600M linear Gram SVM (Table 2, Table 3)
+    results_hmm.csv                   # Clean inner-CV Profile HMM baseline (Table 2, Table 3)
+    clean_hmm_v2_sp_mm95.csv          # Per-fold HMM tuned hyperparameters (theta, gamma, mode)
+    results_nonlinear_svm.csv         # RBF, Poly-2, Poly-3 summaries (Table S6, Table S7)
+    results_nonlinear_svm_folds.csv   # Per-fold non-linear metrics & inner-CV Best NL*
+    feature_importance_scores.csv     # Per-fold JAX MCI & Shapley scores (Figs. 6-7)
+    topk_mci_results.csv              # Top-k MCI classification results (Table 4, Table S5)
+    identity/                         # Swiss-Prot-only MMseqs2 identity summary & Figure 1
+    validation/                       # Table 5 PDB contact counts + 74,400 tuned top-k vs. random/bottom CSVs
+    figures/                          # Regenerated main-text PNG figures
+  v2_species/
+    results_linear_svm.csv            # Full UniProtKB composition linear SVMs (Table S4)
+    results_esmc.csv                  # Full UniProtKB ESM-C 600M linear SVM (Table S4)
+structures/                           # 6 PDB mmCIF files used in Table 5 (3JAR, 5N5N, 1AOI, 3KWQ, 1A3N, 2QSS)
+assets/                               # Globin alignment & 3D render inputs for Figure 8
+environment.yml                       # Conda environment specification (env name: afs)
 ```
 
-Or individual stages:
+## Setup
+```bash
+conda env create -f environment.yml
+conda activate afs
+```
 
-1. **Train baseline classifiers (Protocol A default)**:
-   ```bash
-   python scripts/train_models.py --cv
-   ```
+> **External dependencies for full recomputation:** Recomputing `ESM-C 600M` embeddings requires downloading `EvolutionaryScale/esmc-600m-2024-12` weights locally (`models/esmc-600m-2024-12/`). Re-downloading sequences from scratch queries the live UniProtKB REST API (results may drift across future UniProtKB releases).
 
-2. **Compute Feature Importances (MCI/SV) with GPU JAX (AAC, 2-OAAC, DPC)**:
-   ```bash
-   python scripts/compute_feature_scores.py --features aac 2oaac dpc --backend jax --permutations 500
-   ```
+## Reproducing Paper Tables & Figures from Included Splits/Results
 
-3. **Train Top-K Classifiers ($k \in \{3, 5, 7, 10\}$ for AAC, 2-OAAC, DPC)**:
-   ```bash
-   python scripts/train_topk.py --features aac 2oaac dpc --k 3 5 7 10 --metric mci
-   python scripts/train_topk.py --features aac 2oaac dpc --k 3 5 7 10 --metric sv
-   ```
+### 1. Regenerate Table 5 & Figures (fast, CPU-only)
+```bash
+python3 scripts/compute_raw_contact_counts.py
+python3 scripts/plot_section31_figures.py --sp-dir saved_results/v2_sp_mm95_gram --skip-dumbbell
+python3 scripts/plot_nonlinear_comparison.py --sp-dir saved_results/v2_sp_mm95_gram
+python3 scripts/plot_topk_vs_random.py \
+  --val-dir saved_results/v2_sp_mm95_gram/validation \
+  --out-fig saved_results/v2_sp_mm95_gram/figures/swissprot_topk_vs_random.png
+python3 scripts/plot_section32_figures.py \
+  --fi-file saved_results/v2_sp_mm95_gram/feature_importance_scores.csv \
+  --models-dir saved_classifiers_v2_sp_mm95_gram \
+  --out-dir saved_results/v2_sp_mm95_gram/figures
+python3 scripts/plot_globins_options.py
+```
 
-4. **Run Profile HMM Baseline (Protocol A default)**:
-   ```bash
-   python scripts/run_hmm.py --cv --threads 16
-   ```
+### 2. Recompute Primary Swiss-Prot-Only Experiments (`datasets_v2/sp_mm95_splits/`)
+```bash
+# Exhaustive MMseqs2 pairwise identity (Figure 1)
+python3 scripts/compute_mmseqs_identity.py \
+  --dataset-mode swissprot \
+  --splits-dir datasets_v2/sp_mm95_splits \
+  --out-dir saved_results/v2_sp_mm95_gram/identity
+
+# Extract frozen ESM-C 600M embeddings (GPU required)
+python3 scripts/extract_esmc_embeddings.py \
+  --splits-dir datasets_v2/sp_mm95_splits \
+  --out-dir saved_embeddings \
+  --tag v2_sp_mm95
+
+# Clean inner-CV Profile HMM baseline (HMMER3 + Clustal Omega)
+python3 scripts/rerun_clean_hmm.py \
+  --dataset swissprot \
+  --splits-dir datasets_v2/sp_mm95_splits \
+  --results-file saved_results/v2_sp_mm95_gram/results_hmm.csv \
+  --audit-csv saved_results/v2_sp_mm95_gram/clean_hmm_v2_sp_mm95.csv \
+  --fold-workers 5 --threads 6 --use-max
+
+# Per-fold JAX MCI & Shapley scores (GPU recommended)
+python3 scripts/compute_feature_scores.py \
+  --dataset-mode swissprot --per-fold \
+  --splits-dir datasets_v2/sp_mm95_splits \
+  --out-file saved_results/v2_sp_mm95_gram/feature_importance_scores.csv \
+  --features aac 2oaac dpc 3oaac tpc --backend jax --permutations 500 --seed 42
+
+# Precomputed-Gram linear SVMs (5 composition + ESM-C 600M), top-k MCI, and 74,400 tuned ablation grid searches
+python3 scripts/run_sp_gram_pipeline.py
+
+# Non-linear kernel SVMs (RBF, Poly-2, Poly-3; identical precomputed-Gram SVC solver)
+python3 scripts/train_nonlinear_svm_swissprot.py \
+  --splits-dir datasets_v2/sp_mm95_splits \
+  --emb-tag v2_sp_mm95 \
+  --out-summary saved_results/v2_sp_mm95_gram/results_nonlinear_svm.csv \
+  --out-folds saved_results/v2_sp_mm95_gram/results_nonlinear_svm_folds.csv
+```
+
+### 3. Supplementary Full UniProtKB Scaling Check (`datasets_v2/species_splits/`, Table S4)
+```bash
+python3 scripts/train_models.py --cv --device auto --seed 42
+python3 scripts/extract_esmc_embeddings.py \
+  --splits-dir datasets_v2/species_splits \
+  --out-dir saved_embeddings \
+  --tag v2_species
+python3 scripts/train_esmc_svm.py \
+  --emb-tag v2_species \
+  --splits-dir datasets_v2/species_splits \
+  --out-csv saved_results/v2_species/results_esmc.csv
+```
+
+### 4. Re-downloading & Re-splitting from UniProtKB (optional)
+See [`docs/data_download_and_preprocessing.md`](docs/data_download_and_preprocessing.md) and:
+- `scripts/download_datasets.py` (`--out-dir datasets_v2 --redundancy-method mmseqs --redundancy-id 0.90` for Full UniProtKB; `0.95` for Swiss-Prot-only)
+- `scripts/create_species_splits.py` and `scripts/create_swissprot_species_splits.py`

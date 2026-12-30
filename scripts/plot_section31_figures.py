@@ -389,9 +389,9 @@ def main():
     ], ignore_index=True)
     esmc_df = pd.read_csv(os.path.join(args.sp_dir, 'results_esmc.csv'))
     tk_df = pd.read_csv(os.path.join(args.sp_dir, 'topk_mci_results.csv'))
-    full_df = pd.read_csv(os.path.join(RESULTS_DIR, 'results.csv'))
+    full_df = None if args.skip_dumbbell else pd.read_csv(os.path.join(RESULTS_DIR, 'results.csv'))
   else:
-    full_df = pd.read_csv(os.path.join(RESULTS_DIR, 'results.csv'))
+    full_df = None if args.skip_dumbbell else pd.read_csv(os.path.join(RESULTS_DIR, 'results.csv'))
     sp_df = pd.read_csv(os.path.join(RESULTS_DIR, 'results_swissprot_only.csv'))
     esmc_df = pd.read_csv(os.path.join(RESULTS_DIR, 'results_esmc_swissprot_only.csv'))
     tk_df = pd.read_csv(os.path.join(RESULTS_DIR, 'topk_mci_results_swissprot_only.csv'))
@@ -399,7 +399,6 @@ def main():
   out_dir = os.path.join(args.sp_dir, 'figures') if args.sp_dir else os.path.join(RESULTS_DIR, 'figures')
   paper_fig_dir = os.path.join(BASE_DIR, 'paralog-paper', 'review_commons', 'Figures')
   os.makedirs(out_dir, exist_ok=True)
-  os.makedirs(paper_fig_dir, exist_ok=True)
 
   fig1_name = 'full_vs_sp_drop_dumbbell.png'
   fig2_name = 'swissprot_topk_curves.png'
@@ -412,12 +411,13 @@ def main():
   plot_topk_mci_curves(sp_df, tk_df, os.path.join(out_dir, fig2_name))
   plot_sp_benchmark_summary(sp_df, esmc_df, os.path.join(out_dir, fig3_name))
 
-  # Copy to paper Figures directory for LaTeX inclusion
-  for fname in to_copy:
-    src = os.path.join(out_dir, fname)
-    dst = os.path.join(paper_fig_dir, fname)
-    with open(src, 'rb') as f_in, open(dst, 'wb') as f_out:
-      f_out.write(f_in.read())
+  # Copy to paper Figures directory when present (local authoring checkout)
+  if os.path.isdir(paper_fig_dir):
+    for fname in to_copy:
+      src = os.path.join(out_dir, fname)
+      dst = os.path.join(paper_fig_dir, fname)
+      with open(src, 'rb') as f_in, open(dst, 'wb') as f_out:
+        f_out.write(f_in.read())
     print(f'Copied to {dst}')
 
 

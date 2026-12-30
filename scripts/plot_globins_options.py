@@ -7,7 +7,8 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, Patch
 
-OUT_DIR = 'paralog-paper/review_commons/Figures'
+ASSETS_DIR = 'assets'
+OUT_DIR = 'saved_results/v2_sp_mm95_gram/figures'
 os.makedirs(OUT_DIR, exist_ok=True)
 
 # Okabe-Ito palette matching Figures 1-6
@@ -252,8 +253,8 @@ def crop_3d(png_path):
 
 
 def main():
-  verify_against_png('paralog-paper/review_commons/Figures/globin_contacts_mb_hba.png', HBA_BLOCKS)
-  verify_against_png('paralog-paper/review_commons/Figures/globin_contacts_mb_hbb.png', HBB_BLOCKS)
+  verify_against_png(os.path.join(ASSETS_DIR, 'globin_contacts_mb_hba.png'), HBA_BLOCKS)
+  verify_against_png(os.path.join(ASSETS_DIR, 'globin_contacts_mb_hbb.png'), HBB_BLOCKS)
 
   hba_sites = extract_contacts(HBA_BLOCKS, 147, 141)
   hbb_sites = extract_contacts(HBB_BLOCKS, 147, 145)
@@ -299,7 +300,7 @@ def main():
              f'(a) Aligned hemoglobin-$\\alpha$ tetramer contact sites ($n = {len(hba_sites)}$)')
   draw_counts(ax_ba, hba_sites, 'Myoglobin', 'Hb-$\\alpha$', 'Counts (8 vs. 1)')
 
-  img_3a = crop_3d('paralog-paper/Figures/misc/3RGK-1HHO-mb-hba.png')
+  img_3a = crop_3d(os.path.join(ASSETS_DIR, '3RGK-1HHO-mb-hba.png'))
   ax_3a.imshow(img_3a)
   ax_3a.axis('off')
   ax_3a.set_title('3RGK (brown) / 1HHO.A (blue)', fontsize=7.6, fontweight='bold', color='#334155', pad=4)
@@ -308,7 +309,7 @@ def main():
              f'(b) Aligned hemoglobin-$\\beta$ tetramer contact sites ($n = {len(hbb_sites)}$)')
   draw_counts(ax_bb, hbb_sites, 'Myoglobin', 'Hb-$\\beta$', 'Counts (6 vs. 1)')
 
-  img_3b = crop_3d('paralog-paper/Figures/misc/3RGK-1HHO-mb-hbb.png')
+  img_3b = crop_3d(os.path.join(ASSETS_DIR, '3RGK-1HHO-mb-hbb.png'))
   ax_3b.imshow(img_3b)
   ax_3b.axis('off')
   ax_3b.set_title('3RGK (brown) / 1HHO.B (grey)', fontsize=7.6, fontweight='bold', color='#334155', pad=4)

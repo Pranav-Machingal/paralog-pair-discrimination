@@ -267,7 +267,6 @@ def main():
   out_dir = args.out_dir
   paper_fig_dir = os.path.join(BASE_DIR, 'paralog-paper', 'review_commons', 'Figures')
   os.makedirs(out_dir, exist_ok=True)
-  os.makedirs(paper_fig_dir, exist_ok=True)
 
   f1 = 'aac_mci_scores_swissprot.png'
   f2 = 'mci_stability_and_overlap.png'
@@ -275,12 +274,13 @@ def main():
   plot_aac_mci_grid(fi_df, models_dir, os.path.join(out_dir, f1))
   plot_mci_stability_and_overlap(fi_df, os.path.join(out_dir, f2))
 
-  for fname in (f1, f2):
-    src = os.path.join(out_dir, fname)
-    dst = os.path.join(paper_fig_dir, fname)
-    with open(src, 'rb') as fin, open(dst, 'wb') as fout:
-      fout.write(fin.read())
-    print(f'Copied to {dst}')
+  if os.path.isdir(paper_fig_dir):
+    for fname in (f1, f2):
+      src = os.path.join(out_dir, fname)
+      dst = os.path.join(paper_fig_dir, fname)
+      with open(src, 'rb') as fin, open(dst, 'wb') as fout:
+        fout.write(fin.read())
+      print(f'Copied to {dst}')
 
 
 if __name__ == '__main__':
