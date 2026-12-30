@@ -40,6 +40,7 @@ saved_results/
   v2_species/
     results_linear_svm.csv            # Full UniProtKB composition linear SVMs (Table S4)
     results_esmc.csv                  # Full UniProtKB ESM-C 600M linear SVM (Table S4)
+    identity/                         # Full UniProtKB MMseqs2 identity summary & Figure S1
 structures/                           # 6 PDB mmCIF files used in Table 5 (3JAR, 5N5N, 1AOI, 3KWQ, 1A3N, 2QSS)
 assets/                               # Globin alignment & 3D render inputs for Figure 8
 environment.yml                       # Conda environment specification (env name: afs)

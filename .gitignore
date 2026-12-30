@@ -30,6 +30,9 @@
 !saved_results/v2_species/
 !saved_results/v2_species/results_linear_svm.csv
 !saved_results/v2_species/results_esmc.csv
+!saved_results/v2_species/identity/
+!saved_results/v2_species/identity/*.csv
+!saved_results/v2_species/identity/*.png
 !structures/
 !structures/*.cif
 !assets/
