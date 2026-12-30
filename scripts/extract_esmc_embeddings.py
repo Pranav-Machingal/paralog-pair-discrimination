@@ -73,6 +73,7 @@ def main():
   parser.add_argument('--weights', type=str, default='models/esmc-600m-2024-12/data/weights/esmc_600m_2024_12_v0.pth')
   parser.add_argument('--splits-dir', type=str, default='datasets/swissprot_splits')
   parser.add_argument('--out-dir', type=str, default='saved_embeddings')
+  parser.add_argument('--tag', type=str, default='swissprot', help='Output filename tag: esmc_600m_{tag}.npz')
   parser.add_argument('--max-tokens', type=int, default=8192)
   parser.add_argument('--max-batch', type=int, default=32)
   parser.add_argument('--device', type=str, default='cuda' if torch.cuda.is_available() else 'cpu')
@@ -155,8 +156,8 @@ def main():
         print(f'  batch {bi + 1:4d}/{len(batches)} | {cursor:4d}/{n_total} seqs | {rate:5.1f} seq/s | elapsed {el:5.1f}s | ETA {eta:5.1f}s', flush=True)
 
   assert cursor == n_total
-  npz_path = os.path.join(args.out_dir, 'esmc_600m_swissprot.npz')
-  idx_path = os.path.join(args.out_dir, 'esmc_600m_swissprot_index.csv')
+  npz_path = os.path.join(args.out_dir, f'esmc_600m_{args.tag}.npz')
+  idx_path = os.path.join(args.out_dir, f'esmc_600m_{args.tag}_index.csv')
   np.savez_compressed(npz_path, embeddings=emb_all)
   pd.DataFrame(meta_rows).to_csv(idx_path, index=False)
   print(f'Saved {npz_path} ({os.path.getsize(npz_path) / 1e6:.2f} MB) and {idx_path}')

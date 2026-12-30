@@ -11,6 +11,8 @@ and generates an 80/20 train/test split. It also compiles summary statistics int
 import os
 import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+import json
+import tempfile
 import requests
 import pandas as pd
 import numpy as np
@@ -22,16 +24,12 @@ from itertools import combinations
 from sklearn.model_selection import train_test_split
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
-from src.scoring.lcss import (
-  pairwise_lcss_same,
-  to_byte_list,
-  find_split,
-  compile_numba_functions,
-  find_redundant_components_95,
-)
+from src.data.split import filter_redundant_mmseqs
 
-print("Compiling Numba LCSS functions...")
-compile_numba_functions()
+# Ensure active conda environment bin is on PATH for mmseqs
+for b in [os.path.join(sys.prefix, 'bin'), os.path.join(os.environ.get('CONDA_PREFIX', ''), 'bin')]:
+  if b and os.path.exists(b) and b not in os.environ.get('PATH', ''):
+    os.environ['PATH'] = f"{b}:{os.environ.get('PATH', '')}"
 
 # Parse command line arguments
 parser = argparse.ArgumentParser(description="Download UniProt protein datasets.")
@@ -40,10 +38,36 @@ parser.add_argument('--family', type=str, default=None, help='Specific family to
 parser.add_argument('--pair', type=str, default=None, help='Specific pair to process (e.g. ldh_a_vs_ldh_b), overrides --family')
 parser.add_argument('--group', nargs='+', default=None, help='Specific group(s) to process (e.g. gh13 gpcrs)')
 parser.add_argument('--workers', type=int, default=None, help='Number of Numba worker threads to use (default: all available)')
+parser.add_argument('--out-dir', type=str, default='datasets', help='Output dataset root directory (default: datasets; use datasets_v2 for non-destructive refresh)')
+parser.add_argument('--redundancy-method', type=str, choices=['mmseqs', 'lcss'], default='mmseqs', help='Within-class redundancy filter (default: mmseqs)')
+parser.add_argument('--redundancy-id', type=float, default=0.90, help='MMseqs2 min-seq-id (or LCSS cutoff) for redundancy filtering (default: 0.90)')
+parser.add_argument('--coverage', type=float, default=0.80, help='MMseqs2 alignment coverage threshold (default: 0.80)')
+parser.add_argument('--cov-mode', type=int, default=0, help='MMseqs2 coverage mode (default: 0)')
+parser.add_argument('--sensitivity', type=float, default=7.5, help='MMseqs2 sensitivity -s (default: 7.5)')
+parser.add_argument('--cluster-mode', type=int, default=1, help='MMseqs2 cluster mode (default: 1 connected components)')
+parser.add_argument('--mmseqs-threads', type=int, default=24, help='MMseqs2 worker threads (default: 24)')
+parser.add_argument('--timeout', type=int, default=180, help='HTTP request timeout in seconds (default: 180)')
+parser.add_argument('--save-raw', action='store_true', help='Save raw Swiss-Prot and TrEMBL TSVs under {out_dir}/raw/')
 args = parser.parse_args()
 
-dataset_dir = 'datasets'
+dataset_dir = args.out_dir
 results_dir = 'saved_results'
+os.makedirs(dataset_dir, exist_ok=True)
+if args.redundancy_method == 'mmseqs':
+  os.makedirs(os.path.join(dataset_dir, 'filtered'), exist_ok=True)
+if args.save_raw:
+  os.makedirs(os.path.join(dataset_dir, 'raw'), exist_ok=True)
+
+if args.redundancy_method == 'lcss':
+  from src.scoring.lcss import (
+    pairwise_lcss_same,
+    to_byte_list,
+    find_split,
+    compile_numba_functions,
+    find_redundant_components_95,
+  )
+  print("Compiling Numba LCSS functions...")
+  compile_numba_functions()
 
 
 if args.workers is not None:
@@ -184,20 +208,56 @@ import re
 # Base UniProt API URL requesting Accession, Sequence, Organism Name, and Chain as TSV
 base_url = 'https://rest.uniprot.org/uniprotkb/stream?fields=accession%2Csequence%2Corganism_name%2Cft_chain&format=tsv&query='
 
-# (extract_mature_sequence has been removed to preserve full precursor sequences uniformly)
+# Helper to download UniProt TSV with HTTP checks, X-Total-Results check, and release metadata capture
+release_info = {}
+
+
+def fetch_uniprot_tsv(query_str, label, fam_name, save_path=None):
+  url = base_url + urllib.parse.quote(query_str)
+  resp = session.get(url, timeout=args.timeout)
+  resp.raise_for_status()
+  rel = resp.headers.get('X-UniProt-Release')
+  rel_date = resp.headers.get('X-UniProt-Release-Date')
+  if rel and 'release' not in release_info:
+    release_info['release'] = rel
+    release_info['release_date'] = rel_date
+    print(f"Detected UniProtKB Release: {rel} ({rel_date})", flush=True)
+  text = resp.text
+  if save_path is not None:
+    with open(save_path, 'w', encoding='utf-8') as fh:
+      fh.write(text)
+  if not text.strip():
+    return pd.DataFrame(columns=['Entry', 'Sequence', 'Organism'])
+  df = pd.read_csv(io.StringIO(text), sep='\t')
+  expected = resp.headers.get('X-Total-Results')
+  if expected is not None:
+    try:
+      exp_n = int(expected)
+      if len(df) != exp_n:
+        raise RuntimeError(f"Truncated {label} download for {fam_name}: got {len(df)} rows, header X-Total-Results={exp_n}")
+    except ValueError:
+      pass
+  return df
+
 
 # Load existing dataset info if available
+info_csv_name = 'dataset_info_v2.csv' if args.redundancy_method == 'mmseqs' else 'dataset_info.csv'
+info_csv_path = os.path.join(dataset_dir, info_csv_name)
 old_info_df = None
-if os.path.exists(f'{dataset_dir}/dataset_info.csv'):
-    old_info_df = pd.read_csv(f'{dataset_dir}/dataset_info.csv')
+if os.path.exists(info_csv_path):
+  old_info_df = pd.read_csv(info_csv_path)
 
-# List to accumulate summary statistics for each family to write to dataset_info.csv
+# List to accumulate summary statistics for each family
 dataset_info = []
 
 for group, proteins in families.items():
-  # Create directory for the paralog pair/group
-  os.makedirs(f'{dataset_dir}/{group}', exist_ok=True)
-  
+  if args.redundancy_method == 'mmseqs':
+    fam_out_dir = os.path.join(dataset_dir, 'filtered', group)
+    os.makedirs(fam_out_dir, exist_ok=True)
+  else:
+    fam_out_dir = os.path.join(dataset_dir, group)
+    os.makedirs(fam_out_dir, exist_ok=True)
+
   for name, query in proteins.items():
     if args.pair:
       target_families = args.pair.split('_vs_')
@@ -208,124 +268,134 @@ for group, proteins in families.items():
     else:
       target_families = [args.family] if args.family else None
       skip_group = False
-      
+
     if skip_group or (target_families and name not in target_families):
       if old_info_df is not None and name in old_info_df['Family'].values:
         row = old_info_df[old_info_df['Family'] == name].iloc[0].to_dict()
         dataset_info.append(row)
       continue
 
+    filtered_path = os.path.join(fam_out_dir, f'{name}.csv')
     train_path = f'{dataset_dir}/{group}/{name}_train.csv'
     test_path = f'{dataset_dir}/{group}/{name}_test.csv'
-      
-    if not args.redo and os.path.exists(train_path) and os.path.exists(test_path):
-      print(f"Skipping {name}, datasets already exist. Use --redo to force redownload.")
+
+    if args.redundancy_method == 'mmseqs':
+      already_exists = os.path.exists(filtered_path)
+    else:
+      already_exists = os.path.exists(train_path) and os.path.exists(test_path)
+
+    if not args.redo and already_exists:
+      print(f"Skipping {name}, datasets already exist. Use --redo to force redownload.", flush=True)
       if old_info_df is not None and name in old_info_df['Family'].values:
         row = old_info_df[old_info_df['Family'] == name].iloc[0].to_dict()
         dataset_info.append(row)
-      else:
-        df_tr_ex = pd.read_csv(train_path)
-        df_te_ex = pd.read_csv(test_path)
-        df_comb = pd.concat([df_tr_ex, df_te_ex], ignore_index=True)
-        dataset_info.append({
-          'Family': name,
-          'Group': group,
-          'SwissProt_Count': len(df_comb[df_comb['Source'] == 'SwissProt']) if 'Source' in df_comb.columns else 0,
-          'TrEMBL_Count': len(df_comb[df_comb['Source'] == 'TrEMBL']) if 'Source' in df_comb.columns else 0,
-          'Num_Organisms': df_comb['Organism'].nunique() if 'Organism' in df_comb.columns else 0,
-          'Train_Count': len(df_tr_ex),
-          'Test_Count': len(df_te_ex),
-          'Mean_Length': float(df_comb['Sequence'].str.len().mean()),
-          'Std_Length': float(df_comb['Sequence'].str.len().std()),
-          'Min_Length': int(df_comb['Sequence'].str.len().min()),
-          'Max_Length': int(df_comb['Sequence'].str.len().max())
-        })
       continue
 
     # 1. Fetch SwissProt (reviewed) dataset
     sp_query = f'({query}) AND (reviewed:true)'
-    sp_url = base_url + urllib.parse.quote(sp_query)
-    
-    print(f"Downloading SwissProt for {name}...")
+    sp_raw_path = os.path.join(dataset_dir, 'raw', f'{name}_swissprot.tsv') if args.save_raw else None
+    print(f"Downloading SwissProt for {name}...", flush=True)
     try:
-      sp_tsv = session.get(sp_url, timeout=30).text
-      if not sp_tsv.strip():
-        print(f"No SwissProt data for {name}")
-        df_sp = pd.DataFrame()
-        df_sp['Source'] = pd.Series(dtype='str')
-      else:
-        df_sp = pd.read_csv(io.StringIO(sp_tsv), sep='\t')
-        df_sp['Source'] = 'SwissProt'
+      df_sp = fetch_uniprot_tsv(sp_query, 'SwissProt', name, save_path=sp_raw_path)
+      df_sp['Source'] = 'SwissProt'
     except Exception as e:
-      print(f"Failed to download SwissProt for {name}: {e}")
-      continue
+      print(f"Failed to download SwissProt for {name}: {e}", flush=True)
+      raise
 
-    # Skip processing if SwissProt is empty because we need it to calculate length bounds
     if len(df_sp) == 0:
-      print(f"Skipping {name} due to empty SwissProt dataset")
+      print(f"Skipping {name} due to empty SwissProt dataset", flush=True)
       continue
+    df_sp = df_sp.dropna(subset=['Sequence']).reset_index(drop=True)
+    n_sp_raw = len(df_sp)
 
-    df_sp = df_sp.dropna(subset=['Sequence'])
-      
-    # 2. Calculate length statistics from the SwissProt dataset to identify outliers
+    # 2. SwissProt-anchored 3-sigma length bounds
     seq_lengths = df_sp['Sequence'].str.len()
     mean_len = seq_lengths.mean()
     std_len = seq_lengths.std()
-    
-    # Handle edge case where std dev cannot be calculated (e.g. only 1 sequence)
     if pd.isna(std_len):
       std_len = 0.0
-      
-    # Define acceptable sequence length bounds using the 3-sigma rule
-    # Ensure std_len has a sensible minimum (at least 2% of mean length or 5 residues)
-    # to avoid collapsing the window when SwissProt sequences happen to be uniform length
     effective_std = max(std_len, 0.02 * mean_len, 5.0)
     lower_bound = mean_len - 3 * effective_std
     upper_bound = mean_len + 3 * effective_std
-    
+
     # 3. Fetch TrEMBL (unreviewed) dataset
     tr_query = f'({query}) AND (reviewed:false)'
-    tr_url = base_url + urllib.parse.quote(tr_query)
-    
-    print(f"Downloading TrEMBL for {name}...")
+    tr_raw_path = os.path.join(dataset_dir, 'raw', f'{name}_trembl.tsv') if args.save_raw else None
+    print(f"Downloading TrEMBL for {name}...", flush=True)
     try:
-      tr_tsv = session.get(tr_url, timeout=30).text
-      if not tr_tsv.strip():
-        print(f"No TrEMBL data for {name}")
-        df_tr = pd.DataFrame()
-        df_tr['Source'] = pd.Series(dtype='str')
-      else:
-        df_tr = pd.read_csv(io.StringIO(tr_tsv), sep='\t')
-        df_tr['Source'] = 'TrEMBL'
+      df_tr = fetch_uniprot_tsv(tr_query, 'TrEMBL', name, save_path=tr_raw_path)
+      df_tr['Source'] = 'TrEMBL'
     except Exception as e:
-      print(f"Failed to download TrEMBL for {name}: {e}")
-      df_tr = pd.DataFrame()
-      
-    # Drop records with missing sequences
+      print(f"Failed to download TrEMBL for {name}: {e}", flush=True)
+      raise
     if len(df_tr) > 0:
-      df_tr = df_tr.dropna(subset=['Sequence'])
-      
-    # 4. Combine SwissProt and TrEMBL sequences
+      df_tr = df_tr.dropna(subset=['Sequence']).reset_index(drop=True)
+    n_tr_raw = len(df_tr)
+
+    # 4. Combine SwissProt first, then TrEMBL
     df_all = pd.concat([df_sp, df_tr], ignore_index=True)
     if len(df_all) == 0:
-      print(f"No data for {name} after combining")
+      print(f"No data for {name} after combining", flush=True)
       continue
-      
-    # 5. Filter outliers (sequences outside the 3-sigma bounds calculated from SwissProt)
+
+    # 5. Filter length outliers (SwissProt-anchored 3-sigma)
     lengths = df_all['Sequence'].str.len()
-    df_filtered = df_all[(lengths >= lower_bound) & (lengths <= upper_bound)]
-    
-    # 6. Deduplicate to ensure each amino acid sequence string is unique in the dataset
-    df_filtered = df_filtered.drop_duplicates(subset=['Sequence']).reset_index(drop=True)
-    
+    df_filtered = df_all[(lengths >= lower_bound) & (lengths <= upper_bound)].copy()
+    n_after_len = len(df_filtered)
+
+    # 6. Exact sequence deduplication (SwissProt retained first)
+    df_filtered = df_filtered.drop_duplicates(subset=['Sequence'], keep='first').reset_index(drop=True)
+    n_after_exact = len(df_filtered)
+
     if len(df_filtered) == 0:
-      print(f"No data for {name} after filtering")
+      print(f"No data for {name} after filtering", flush=True)
       continue
-      
-    # Compute within-class LCSS on the full pre-split dataset
+
+    # 7. Redundancy filtering
+    if args.redundancy_method == 'mmseqs':
+      with tempfile.TemporaryDirectory(prefix=f'mmseqs_filt_{name}_') as tmpdir:
+        df_filtered, mm_stats = filter_redundant_mmseqs(
+          df_filtered, tmpdir,
+          min_seq_id=args.redundancy_id,
+          coverage=args.coverage,
+          cov_mode=args.cov_mode,
+          sensitivity=args.sensitivity,
+          cluster_mode=args.cluster_mode,
+          threads=args.mmseqs_threads,
+        )
+      df_filtered.to_csv(filtered_path, index=False)
+      final_lengths = df_filtered['Sequence'].str.len()
+      sp_final_count = int((df_filtered['Source'] == 'SwissProt').sum())
+      tr_final_count = int((df_filtered['Source'] == 'TrEMBL').sum())
+      org_col = next((col for col in df_filtered.columns if 'Organism' in col), None)
+      num_organisms = int(df_filtered[org_col].nunique()) if org_col else 0
+      dataset_info.append({
+        'Family': name,
+        'Group': group,
+        'Raw_SP': n_sp_raw,
+        'Raw_TrEMBL': n_tr_raw,
+        'After_LenFilter': n_after_len,
+        'After_ExactDedup': n_after_exact,
+        'SwissProt_Count': sp_final_count,
+        'TrEMBL_Count': tr_final_count,
+        'Total_Filtered': len(df_filtered),
+        'SP_PreMMseqs': mm_stats['n_sp_in'],
+        'SP_Kept_MMseqs': mm_stats['n_sp_out'],
+        'Num_Organisms': num_organisms,
+        'Mean_Seq_Length': float(final_lengths.mean()),
+        'Std_Seq_Length': float(final_lengths.std()) if not pd.isna(final_lengths.std()) else 0.0,
+        'Len_Lower': round(float(lower_bound), 1),
+        'Len_Upper': round(float(upper_bound), 1),
+        'Redundancy_Method': 'mmseqs',
+        'Redundancy_ID': float(args.redundancy_id),
+      })
+      pd.DataFrame(dataset_info).drop_duplicates(subset=['Family'], keep='last').to_csv(info_csv_path, index=False)
+      print(f"  Saved {name}: raw={n_sp_raw}+{n_tr_raw} -> len={n_after_len} -> exact={n_after_exact} -> mmseqs@{args.redundancy_id:.2f}={len(df_filtered)} (SP {sp_final_count}/{mm_stats['n_sp_in']}, TrEMBL {tr_final_count})", flush=True)
+      continue
+
+    # Legacy LCSS branch preserved when --redundancy-method lcss is explicitly requested
     all_seqs = df_filtered['Sequence'].tolist()
     all_ids = df_filtered['Entry'].tolist() if 'Entry' in df_filtered.columns else [f"idx_{i}" for i in range(len(df_filtered))]
-    
     os.makedirs(f'{results_dir}/lcss', exist_ok=True)
     lcss_matrix = None
     N = len(all_seqs)
@@ -346,11 +416,10 @@ for group, proteins in families.items():
           print(f"Computing within-class LCSS for {name} ({len(all_seqs)} seqs)...")
           lcss_matrix = pairwise_lcss_same(to_byte_list(all_seqs))
           np.save(cache_path, lcss_matrix)
-        
-        # 7. Filter redundant sequences and random 80:20 split
+
         from scipy.sparse import csr_matrix
         from scipy.sparse.csgraph import connected_components
-        
+
         row_idx = []
         col_idx = []
         idx = 0
@@ -362,15 +431,15 @@ for group, proteins in families.items():
               row_idx.append(j)
               col_idx.append(i)
             idx += 1
-            
+
         for i in range(N):
           row_idx.append(i)
           col_idx.append(i)
-          
+
         data = np.ones(len(row_idx), dtype=bool)
         graph = csr_matrix((data, (row_idx, col_idx)), shape=(N, N))
         n_components, labels = connected_components(csgraph=graph, directed=False)
-        
+
         unique_indices = []
         seen_labels = set()
         for i in range(N):
@@ -378,9 +447,9 @@ for group, proteins in families.items():
           if lbl not in seen_labels:
             unique_indices.append(i)
             seen_labels.add(lbl)
-          
+
       df_filtered = df_filtered.iloc[unique_indices].reset_index(drop=True)
-      
+
       if len(df_filtered) > 1:
         df_train, df_test = train_test_split(df_filtered, test_size=0.2, random_state=42, shuffle=True)
       else:
@@ -389,19 +458,16 @@ for group, proteins in families.items():
     else:
       df_train = df_filtered
       df_test = pd.DataFrame(columns=df_filtered.columns)
-      
+
     df_train.to_csv(train_path, index=False)
     df_test.to_csv(test_path, index=False)
-    
+
     final_lengths = df_filtered['Sequence'].str.len()
     sp_final_count = len(df_filtered[df_filtered['Source'] == 'SwissProt']) if 'Source' in df_filtered.columns else 0
     tr_final_count = len(df_filtered[df_filtered['Source'] == 'TrEMBL']) if 'Source' in df_filtered.columns else 0
-    
-    # Extract organism count from the final filtered sequences
     org_col = next((col for col in df_filtered.columns if 'Organism' in col), None)
     num_organisms = df_filtered[org_col].nunique() if org_col else 0
-    
-    # 8. Record summary statistics for the final dataset_info file
+
     dataset_info.append({
       'Family': name,
       'Group': group,
@@ -414,10 +480,9 @@ for group, proteins in families.items():
       'Std_Seq_Length': final_lengths.std() if not pd.isna(final_lengths.std()) else 0.0,
       'Split_LCSS_Cutoff': round(cutoff, 2)
     })
-    
+
     print(f"Saved {name}: {len(df_train)} train, {len(df_test)} test records")
-    
-    # Extract and save LCSS for only the filtered sequences
+
     filtered_lcss_matrix = []
     filtered_pairs_list = []
     if N > 1 and lcss_matrix is not None:
@@ -431,7 +496,7 @@ for group, proteins in families.items():
             idx = orig_i * N - (orig_i * (orig_i + 1)) // 2 - orig_i - 1 + orig_j
             filtered_lcss_matrix.append(lcss_matrix[idx])
             filtered_pairs_list.append((all_ids[orig_i], all_ids[orig_j]))
-            
+
         final_scores = {}
         if os.path.exists(f'{results_dir}/lcss/within_class.pkl'):
           try:
@@ -443,7 +508,7 @@ for group, proteins in families.items():
         with open(f'{results_dir}/lcss/within_class.pkl', 'wb') as f:
           pickle.dump(final_scores, f)
         del final_scores
-        
+
         final_pairs = {}
         if os.path.exists(f'{results_dir}/lcss/within_class_pairs.pkl'):
           try:
@@ -459,7 +524,7 @@ for group, proteins in families.items():
         del filtered_pairs_list
       else:
         print(f"Skipping O(M^2) within_class pickle serialization for large family {name} (M={M})")
-    
+
     del lcss_matrix
     if 'graph' in locals():
       del graph
@@ -471,9 +536,12 @@ for group, proteins in families.items():
     import gc
     gc.collect()
 
-# 9. Save compiled statistics for all processed families to dataset_info.csv
+# 9. Save compiled statistics and UniProt release metadata
 info_df = pd.DataFrame(dataset_info)
 if len(info_df) > 0 and 'Family' in info_df.columns:
   info_df = info_df.drop_duplicates(subset=['Family'], keep='last')
-info_df.to_csv(f'{dataset_dir}/dataset_info.csv', index=False)
-print("Saved dataset_info.csv")
+info_df.to_csv(info_csv_path, index=False)
+if release_info:
+  with open(os.path.join(dataset_dir, 'uniprot_release.json'), 'w') as fh:
+    json.dump(release_info, fh, indent=2)
+print(f"Saved {info_csv_path}")

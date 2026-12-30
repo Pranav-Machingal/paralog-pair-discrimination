@@ -26,15 +26,19 @@ parser.add_argument('--split-type', type=str, choices=['cluster', 'species'], de
 parser.add_argument('--cv', action='store_true', default=True, help='Run 5-fold cross-validation (default: True)')
 parser.add_argument('--seed', type=int, default=42, help='Random seed for reproducibility (default: 42)')
 parser.add_argument('--results-file', type=str, default=None, help='Optional override path for output results CSV')
+parser.add_argument('--splits-dir', type=str, default=None, help='Optional override directory containing {pair}_folds.csv files')
+parser.add_argument('--models-dir', type=str, default=None, help='Optional override directory to save trained models')
 parser.add_argument('--outer-n-jobs', type=int, default=None, help='Optional cap on concurrent outer CV folds')
 args = parser.parse_args()
 
 np.random.seed(args.seed)
 
-os.makedirs(MODELS_DIR, exist_ok=True)
+models_base_dir = args.models_dir if args.models_dir is not None else MODELS_DIR
+os.makedirs(models_base_dir, exist_ok=True)
 os.makedirs(RESULTS_DIR, exist_ok=True)
 default_results_file = f'{RESULTS_DIR}/results.csv' if args.split_type == 'species' else f'{RESULTS_DIR}/results_cluster_split_legacy.csv'
 results_file = args.results_file if args.results_file is not None else default_results_file
+os.makedirs(os.path.dirname(os.path.abspath(results_file)), exist_ok=True)
 
 existing_results = []
 computed_tasks = set()
@@ -109,9 +113,11 @@ def evaluate_single_svm_fold(
     X_train, y_train, use_gpu=use_gpu, random_state=seed, n_jobs=inner_n_jobs
   )
   fold_elapsed = time.time() - t_fold
+  print(f"    [live] Fold {k+1}/5 done: best C={best_C:.4g}, alpha={best_alpha:.2f} | Val AM: {val_bal:.4f} ({fold_elapsed:.1f}s)", flush=True)
   
   y_train_pred = best_clf.predict(X_train)
   y_test_pred = best_clf.predict(X_test)
+  test_global_idx = np.concatenate([test_idx1, test_idx2])
   
   tr_acc = accuracy_score(y_train, y_train_pred)
   tr_bal = balanced_accuracy_score(y_train, y_train_pred)
@@ -151,16 +157,32 @@ def evaluate_single_svm_fold(
     'te_bal': te_bal,
     'te_f1': te_f1,
     'sp_res': sp_res,
+    'test_idx1': test_idx1,
+    'test_idx2': test_idx2,
+    'y_test': y_test,
+    'y_test_pred': y_test_pred,
     'elapsed': fold_elapsed
   }
 
 for group, fam1, fam2 in pairs:
   pair_name = f"{fam1}_vs_{fam2}"
   print(f"\nProcessing models for {pair_name} (CV={args.cv})...")
-  pair_dir = f'{MODELS_DIR}/{pair_name}' if args.split_type == 'species' else f'{MODELS_DIR}/{pair_name}_cluster'
+  pair_dir = f'{models_base_dir}/{pair_name}' if (args.splits_dir is not None or args.split_type == 'species') else f'{models_base_dir}/{pair_name}_cluster'
   os.makedirs(pair_dir, exist_ok=True)
-  
-  if args.split_type == 'species':
+
+  if args.splits_dir is not None:
+    pair_csv = os.path.join(args.splits_dir, f'{pair_name}_folds.csv')
+    if not os.path.exists(pair_csv):
+      print(f"  Error: {pair_csv} not found.")
+      continue
+    combined_df = pd.read_csv(pair_csv).dropna(subset=['Sequence']).reset_index(drop=True)
+    if 'Species' not in combined_df.columns:
+      combined_df['Species'] = 'Unknown'
+    df1 = combined_df[combined_df['Family'] == fam1].reset_index(drop=True)
+    df2 = combined_df[combined_df['Family'] == fam2].reset_index(drop=True)
+    feat1 = {}
+    feat2 = {}
+  elif args.split_type == 'species':
     pair_csv = f'{DATASET_DIR}/species_splits/{pair_name}_folds.csv'
     if not os.path.exists(pair_csv):
       print(f"  Error: {pair_csv} not found. Run scripts/create_species_splits.py first.")
@@ -231,7 +253,8 @@ for group, fam1, fam2 in pairs:
     n_total = len(df1) + len(df2)
     feat_dim = feat1[feat_name].shape[1]
     if use_gpu_for_feat:
-      outer_n_jobs = min(len(folds_to_eval), 2)
+      # cuML LinearSVC is not thread-safe under joblib prefer='threads'; keep single GPU worker to prevent SIGSEGV
+      outer_n_jobs = 1
       inner_n_jobs = 1
     elif feat_dim >= 4000 and n_total >= 8000:
       # High-dim + large-N prepares 5x float64 inner CV splits (~3.8GB/fold); cap outer folds to avoid OOM
@@ -281,6 +304,21 @@ for group, fam1, fam2 in pairs:
         
     if best_clf_fold0 is not None:
       joblib.dump(best_clf_fold0, model_path)
+
+    # Save per-sequence out-of-fold test predictions for nearest-train-identity stratification
+    pred_dir = os.path.join(os.path.dirname(os.path.abspath(results_file)), 'test_preds')
+    os.makedirs(pred_dir, exist_ok=True)
+    pred_rows = []
+    for r in fold_results:
+      k = r['k']
+      entries_k = np.concatenate([
+        df1['Entry'].iloc[r['test_idx1']].to_numpy(),
+        df2['Entry'].iloc[r['test_idx2']].to_numpy(),
+      ])
+      for e_id, yt, yp in zip(entries_k, r['y_test'], r['y_test_pred']):
+        pred_rows.append({'Entry': e_id, 'Fold': int(k), 'y_true': int(yt), 'y_pred': int(yp)})
+    if pred_rows:
+      pd.DataFrame(pred_rows).to_csv(os.path.join(pred_dir, f'{pair_name}__{feat_name}.csv'), index=False)
       
     def calc_mean_std(arr):
       if len(arr) == 0:

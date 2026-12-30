@@ -19,6 +19,10 @@ parser = argparse.ArgumentParser(description="Train SVM classifiers using Top-K 
 parser.add_argument('--features', nargs='+', default=['aac', '2oaac', 'dpc'], help='Features to train on (e.g. aac 2oaac dpc)')
 parser.add_argument('--split-type', type=str, choices=['species', 'cluster'], default='species', help='Split strategy: species (default Protocol A) or cluster (legacy MMseqs2 80%%)')
 parser.add_argument('--dataset-mode', type=str, choices=['full', 'swissprot'], default='full', help='Dataset mode: full (SwissProt+TrEMBL) or swissprot (Swiss-Prot only)')
+parser.add_argument('--splits-dir', type=str, default=None, help='Optional override directory containing {pair}_folds.csv')
+parser.add_argument('--scores-file', type=str, default=None, help='Optional override path for feature importance scores CSV')
+parser.add_argument('--results-file', type=str, default=None, help='Optional override path for top-k results CSV')
+parser.add_argument('--models-dir', type=str, default=None, help='Optional override directory for saved top-k models')
 parser.add_argument('--n-folds', type=int, default=5, help='Number of cross-validation folds (default: 5)')
 parser.add_argument('--k', type=int, nargs='+', default=[3, 5, 7, 10], help='Number(s) of top features to use (default: 3 5 7 10)')
 parser.add_argument('--metric', type=str, choices=['mci', 'sv'], default='mci', help='Metric to rank features by')
@@ -42,8 +46,15 @@ else:
   )
   scores_file = f'{RESULTS_DIR}/feature_importance_scores.csv'
 
+if args.models_dir is not None:
+  models_dir = args.models_dir
+if args.results_file is not None:
+  results_file = args.results_file
+if args.scores_file is not None:
+  scores_file = args.scores_file
+
 os.makedirs(models_dir, exist_ok=True)
-os.makedirs(RESULTS_DIR, exist_ok=True)
+os.makedirs(os.path.dirname(os.path.abspath(results_file)), exist_ok=True)
 
 if not os.path.exists(scores_file):
   print(f"Error: {scores_file} not found. Run scripts/compute_feature_scores.py first.")
@@ -210,7 +221,7 @@ for feat_name in args.features:
     for k_val in args.k:
       model_file = os.path.join(pair_models_dir, f"{feat_name}_top{k_val}_{args.metric}.pkl")
       already_done = (pair_name, feat_name, k_val) in computed_tasks
-      if args.dataset_mode == 'swissprot':
+      if args.dataset_mode == 'swissprot' or args.splits_dir is not None:
         already_done = already_done and os.path.exists(model_file)
       if not already_done or args.redo:
         pending_ks.append(k_val)
@@ -220,7 +231,20 @@ for feat_name in args.features:
     if not pending_ks:
       continue
 
-    if args.dataset_mode == 'swissprot':
+    if args.splits_dir is not None:
+      pair_csv = os.path.join(args.splits_dir, f'{pair_name}_folds.csv')
+      if not os.path.exists(pair_csv):
+        print(f"Error: {pair_csv} not found.")
+        continue
+      combined_df = pd.read_csv(pair_csv).dropna(subset=['Sequence']).reset_index(drop=True)
+      if 'Species' not in combined_df.columns:
+        combined_df['Species'] = 'Unknown'
+      df1 = combined_df[combined_df['Family'] == fam1].reset_index(drop=True)
+      df2 = combined_df[combined_df['Family'] == fam2].reset_index(drop=True)
+      func = FEATURE_FUNCS[feat_name]
+      feat1 = np.array([func(s) for s in df1['Sequence']], dtype=np.float32)
+      feat2 = np.array([func(s) for s in df2['Sequence']], dtype=np.float32)
+    elif args.dataset_mode == 'swissprot':
       pair_csv = f'{SWISSPROT_SPLITS_DIR}/{pair_name}_folds.csv'
       if not os.path.exists(pair_csv):
         print(f"Error: {pair_csv} not found. Run scripts/create_swissprot_splits.py first.")
@@ -255,7 +279,7 @@ for feat_name in args.features:
     folds1 = df1['Fold'].to_numpy()
     folds2 = df2['Fold'].to_numpy()
 
-    if args.dataset_mode == 'swissprot':
+    if args.dataset_mode == 'swissprot' or args.splits_dir is not None:
       os.makedirs(pair_models_dir, exist_ok=True)
 
     for k_val in pending_ks:
@@ -316,7 +340,7 @@ for feat_name in args.features:
           fold_sp_bal.append(r['sp_res'][1])
           fold_sp_f1.append(r['sp_res'][2])
 
-      if args.dataset_mode == 'swissprot':
+      if args.dataset_mode == 'swissprot' or args.splits_dir is not None:
         joblib.dump(models_dict, model_file)
 
       mean_tr_acc, std_tr_acc = calc_mean_std(fold_tr_acc)

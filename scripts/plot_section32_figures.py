@@ -254,10 +254,17 @@ def plot_mci_stability_and_overlap(fi_df, out_path):
 
 
 def main():
+  import argparse
+  parser = argparse.ArgumentParser()
+  parser.add_argument('--fi-file', type=str, default=os.path.join(RESULTS_DIR, 'feature_importance_scores_swissprot_only.csv'))
+  parser.add_argument('--models-dir', type=str, default=os.path.join(BASE_DIR, 'saved_classifiers_swissprot'))
+  parser.add_argument('--out-dir', type=str, default=os.path.join(RESULTS_DIR, 'figures'))
+  args = parser.parse_args()
+
   setup_style()
-  fi_df = pd.read_csv(os.path.join(RESULTS_DIR, 'feature_importance_scores_swissprot_only.csv'))
-  models_dir = os.path.join(BASE_DIR, 'saved_classifiers_swissprot')
-  out_dir = os.path.join(RESULTS_DIR, 'figures')
+  fi_df = pd.read_csv(args.fi_file)
+  models_dir = args.models_dir
+  out_dir = args.out_dir
   paper_fig_dir = os.path.join(BASE_DIR, 'paralog-paper', 'review_commons', 'Figures')
   os.makedirs(out_dir, exist_ok=True)
   os.makedirs(paper_fig_dir, exist_ok=True)

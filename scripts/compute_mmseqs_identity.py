@@ -14,9 +14,15 @@ from src.config import DATASET_DIR, RESULTS_DIR, SWISSPROT_SPLITS_DIR, get_all_p
 from src.scoring.identity import compute_mmseqs_pairwise_identity, subsample_sequences
 
 
-def _load_pair_sequences(group, fam1, fam2, dataset_mode):
+def _load_pair_sequences(group, fam1, fam2, dataset_mode, splits_dir=None):
   """Loads deduplicated per-family sequences for Full or Swiss-Prot datasets."""
   pair_name = f"{fam1}_vs_{fam2}"
+  if splits_dir is not None:
+    split_csv = os.path.join(splits_dir, f"{pair_name}_folds.csv")
+    df = pd.read_csv(split_csv).dropna(subset=['Sequence'])
+    s1 = df[df['Family'] == fam1]['Sequence'].tolist()
+    s2 = df[df['Family'] == fam2]['Sequence'].tolist()
+    return s1, s2
   if dataset_mode == 'swissprot':
     split_csv = os.path.join(SWISSPROT_SPLITS_DIR, f"{pair_name}_folds.csv")
     df = pd.read_csv(split_csv).dropna(subset=['Sequence'])
@@ -81,11 +87,13 @@ def main():
   parser.add_argument('--seed', type=int, default=42, help='Random seed for subsampling (default: 42)')
   parser.add_argument('--threads', type=int, default=16, help='MMseqs2 CPU threads (default: 16)')
   parser.add_argument('--pair', type=str, default=None, help='Specific pair to compute (e.g. cdk1_vs_cdk2)')
+  parser.add_argument('--splits-dir', type=str, default=None, help='Optional override directory containing {pair}_folds.csv')
+  parser.add_argument('--out-dir', type=str, default=None, help='Optional override output directory for identity pkls/csv')
   parser.add_argument('--redo', action='store_true', help='Recompute even if already cached')
   args = parser.parse_args()
 
   max_seqs = None if args.max_seqs <= 0 else args.max_seqs
-  out_dir = os.path.join(RESULTS_DIR, 'identity')
+  out_dir = args.out_dir if args.out_dir is not None else os.path.join(RESULTS_DIR, 'identity')
   os.makedirs(out_dir, exist_ok=True)
 
   within_path = os.path.join(out_dir, f'within_class_{args.dataset_mode}.pkl')
@@ -117,7 +125,7 @@ def main():
 
   for idx, (group, fam1, fam2) in enumerate(pairs, 1):
     pair_name = f"{fam1}_vs_{fam2}"
-    raw_s1, raw_s2 = _load_pair_sequences(group, fam1, fam2, args.dataset_mode)
+    raw_s1, raw_s2 = _load_pair_sequences(group, fam1, fam2, args.dataset_mode, splits_dir=args.splits_dir)
     s1 = subsample_sequences(raw_s1, max_seqs=max_seqs, seed=args.seed)
     s2 = subsample_sequences(raw_s2, max_seqs=max_seqs, seed=args.seed)
 

@@ -30,12 +30,12 @@ def expand_aa_indices(aa_idx, feat_name):
   return [int(i) for i in aa_idx]
 
 
-def run_single_subset_fold(pair_name, feat_name, k_val, fk, rep_id, aa_idx, seed):
+def run_single_subset_fold(pair_name, feat_name, k_val, fk, rep_id, aa_idx, seed, splits_dir=SWISSPROT_SPLITS_DIR):
   """
   Runs one exact 2-stage (C, alpha) grid search (CPU liblinear) for a single (pair, feat, k, fold, rep).
   rep_id = -1 denotes bottom-k MCI; rep_id >= 0 denotes random draw index.
   """
-  pair_csv = os.path.join(SWISSPROT_SPLITS_DIR, f'{pair_name}_folds.csv')
+  pair_csv = os.path.join(splits_dir, f'{pair_name}_folds.csv')
   df = pd.read_csv(pair_csv).dropna(subset=['Sequence']).reset_index(drop=True)
   f0, f1 = pair_name.split('_vs_')
   df1 = df[df['Family'] == f0].reset_index(drop=True)
@@ -75,9 +75,9 @@ def run_single_subset_fold(pair_name, feat_name, k_val, fk, rep_id, aa_idx, seed
   }
 
 
-def run_bundle(pair_name, feat_name, k_val, bot_dict, rand_draws, base_seed, n_folds=5):
+def run_bundle(pair_name, feat_name, k_val, bot_dict, rand_draws, base_seed, n_folds=5, splits_dir=SWISSPROT_SPLITS_DIR):
   """Fast path for small/medium pairs: computes all 5 folds x (1 bottom + n_random) in one process."""
-  pair_csv = os.path.join(SWISSPROT_SPLITS_DIR, f'{pair_name}_folds.csv')
+  pair_csv = os.path.join(splits_dir, f'{pair_name}_folds.csv')
   df = pd.read_csv(pair_csv).dropna(subset=['Sequence']).reset_index(drop=True)
   f0, f1 = pair_name.split('_vs_')
   df1 = df[df['Family'] == f0].reset_index(drop=True)
@@ -150,7 +150,7 @@ def aggregate_and_save(raw_df, topk_df, args):
   merged = res_df.merge(tk_sub, on=['Pair', 'Feature', 'K'], how='left')
   merged['Top_minus_Random'] = merged['TopK_Test_AM'] - merged['RandomK_Test_AM_Mean']
   merged['Top_minus_Bottom'] = merged['TopK_Test_AM'] - merged['BottomK_Test_AM']
-  per_pair_path = os.path.join(OUT_DIR, 'topk_vs_random_tuned_swissprot_per_pair.csv')
+  per_pair_path = os.path.join(args.out_dir, 'topk_vs_random_tuned_swissprot_per_pair.csv')
   merged.to_csv(per_pair_path, index=False)
 
   sum_rows = []
@@ -183,7 +183,7 @@ def aggregate_and_save(raw_df, topk_df, args):
         'Wilcoxon_p_vs_Bottom': p_bot,
       })
   sum_df = pd.DataFrame(sum_rows)
-  sum_path = os.path.join(OUT_DIR, 'topk_vs_random_tuned_swissprot_summary.csv')
+  sum_path = os.path.join(args.out_dir, 'topk_vs_random_tuned_swissprot_summary.csv')
   sum_df.to_csv(sum_path, index=False)
   return per_pair_path, sum_path, sum_df
 
@@ -195,16 +195,20 @@ def main():
   parser.add_argument('--n-random', type=int, default=30)
   parser.add_argument('--n-jobs', type=int, default=30)
   parser.add_argument('--seed', type=int, default=42)
+  parser.add_argument('--splits-dir', type=str, default=SWISSPROT_SPLITS_DIR)
+  parser.add_argument('--scores-file', type=str, default=os.path.join(RESULTS_DIR, 'feature_importance_scores_swissprot_only.csv'))
+  parser.add_argument('--topk-file', type=str, default=os.path.join(RESULTS_DIR, 'topk_mci_results_swissprot_only.csv'))
+  parser.add_argument('--out-dir', type=str, default=OUT_DIR)
   args = parser.parse_args()
 
-  os.makedirs(OUT_DIR, exist_ok=True)
+  os.makedirs(args.out_dir, exist_ok=True)
   t0 = time.time()
 
-  scores_df = pd.read_csv(os.path.join(RESULTS_DIR, 'feature_importance_scores_swissprot_only.csv'))
-  topk_df = pd.read_csv(os.path.join(RESULTS_DIR, 'topk_mci_results_swissprot_only.csv'))
+  scores_df = pd.read_csv(args.scores_file)
+  topk_df = pd.read_csv(args.topk_file)
   pairs = list(get_pair_map().keys())
 
-  raw_path = os.path.join(OUT_DIR, 'topk_vs_random_tuned_raw_folds.csv')
+  raw_path = os.path.join(args.out_dir, 'topk_vs_random_tuned_raw_folds.csv')
   all_raw = []
   done_bundles = set()
   done_singles = set()
@@ -220,7 +224,7 @@ def main():
   bundle_tasks = []
   single_tasks = []
   for p_idx, pair_name in enumerate(pairs):
-    n_rows = sum(1 for _ in open(os.path.join(SWISSPROT_SPLITS_DIR, f'{pair_name}_folds.csv'))) - 1
+    n_rows = sum(1 for _ in open(os.path.join(args.splits_dir, f'{pair_name}_folds.csv'))) - 1
     for f_idx, feat_name in enumerate(args.features):
       pf = scores_df[(scores_df['Pair'] == pair_name) & (scores_df['Feature_Group'] == feat_name)]
       for k_idx, k_val in enumerate(args.k):
@@ -248,7 +252,7 @@ def main():
   print(f'Phase 1: {len(bundle_tasks)} bundle tasks (22 small/med + GPCR AAC) on {args.n_jobs} cores...', flush=True)
   if bundle_tasks:
     out_b = Parallel(n_jobs=args.n_jobs)(
-      delayed(run_bundle)(p, f, k, bd, rd, bs)
+      delayed(run_bundle)(p, f, k, bd, rd, bs, 5, args.splits_dir)
       for _, p, f, k, bd, rd, bs in bundle_tasks
     )
     for sub in out_b:
@@ -263,7 +267,7 @@ def main():
     for start in range(0, len(single_tasks), chunk_sz):
       chunk = single_tasks[start:start + chunk_sz]
       out_s = Parallel(n_jobs=args.n_jobs)(
-        delayed(run_single_subset_fold)(p, f, k, fk, r, aa, s)
+        delayed(run_single_subset_fold)(p, f, k, fk, r, aa, s, args.splits_dir)
         for p, f, k, fk, r, aa, s in chunk
       )
       all_raw.extend([x for x in out_s if x is not None])

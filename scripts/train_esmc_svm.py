@@ -63,13 +63,20 @@ def eval_split(s, X_all, y_all, sp_df, seed, inner_jobs):
     'te_acc': accuracy_score(y_te, y_te_pred),
     'te_bal': balanced_accuracy_score(y_te, y_te_pred),
     'te_f1': f1_score(y_te, y_te_pred, average='macro'),
+    'test_idx': te_idx,
+    'y_te': y_te,
+    'y_te_pred': y_te_pred,
     'elapsed': elapsed,
   }
 
 
 def main():
-  parser = argparse.ArgumentParser(description='Train linear SVMs on ESM-C 600M embeddings (Swiss-Prot-only)')
+  parser = argparse.ArgumentParser(description='Train linear SVMs on ESM-C 600M embeddings')
   parser.add_argument('--emb-dir', type=str, default=os.path.join(BASE_DIR, 'saved_embeddings'))
+  parser.add_argument('--emb-tag', type=str, default='swissprot', help='Tag matching esmc_600m_{tag}.npz')
+  parser.add_argument('--splits-dir', type=str, default=SWISSPROT_SPLITS_DIR)
+  parser.add_argument('--out-csv', type=str, default=os.path.join(RESULTS_DIR, 'results_esmc_swissprot_only.csv'))
+  parser.add_argument('--models-dir', type=str, default=os.path.join(BASE_DIR, 'saved_classifiers_esmc_swissprot'))
   parser.add_argument('--feature-name', type=str, default='esmc_600m')
   parser.add_argument('--n-splits', type=int, default=5)
   parser.add_argument('--seed', type=int, default=42)
@@ -79,10 +86,10 @@ def main():
   parser.add_argument('--redo', action='store_true')
   args = parser.parse_args()
 
-  npz_path = os.path.join(args.emb_dir, 'esmc_600m_swissprot.npz')
-  idx_path = os.path.join(args.emb_dir, 'esmc_600m_swissprot_index.csv')
+  npz_path = os.path.join(args.emb_dir, f'esmc_600m_{args.emb_tag}.npz')
+  idx_path = os.path.join(args.emb_dir, f'esmc_600m_{args.emb_tag}_index.csv')
   if not (os.path.exists(npz_path) and os.path.exists(idx_path)):
-    raise FileNotFoundError(f'Embeddings not found in {args.emb_dir}. Run scripts/extract_esmc_embeddings.py first.')
+    raise FileNotFoundError(f'Embeddings not found in {args.emb_dir} for tag={args.emb_tag}. Run scripts/extract_esmc_embeddings.py first.')
 
   print(f'Loading embeddings from {npz_path}...', flush=True)
   data = np.load(npz_path)
@@ -91,9 +98,9 @@ def main():
   hash_to_row = dict(zip(idx_df['seq_hash'], idx_df['row_idx']))
   print(f'Loaded {emb_matrix.shape[0]} unique embeddings of dim {emb_matrix.shape[1]}', flush=True)
 
-  out_csv = os.path.join(RESULTS_DIR, 'results_esmc_swissprot_only.csv')
-  models_dir = os.path.join(BASE_DIR, 'saved_classifiers_esmc_swissprot')
-  os.makedirs(RESULTS_DIR, exist_ok=True)
+  out_csv = args.out_csv
+  models_dir = args.models_dir
+  os.makedirs(os.path.dirname(os.path.abspath(out_csv)), exist_ok=True)
   os.makedirs(models_dir, exist_ok=True)
 
   existing = []
@@ -114,7 +121,7 @@ def main():
       print(f'Skipping {pair_name} (already evaluated)')
       continue
 
-    splits_csv = os.path.join(SWISSPROT_SPLITS_DIR, f'{pair_name}_folds.csv')
+    splits_csv = os.path.join(args.splits_dir, f'{pair_name}_folds.csv')
     sp_df = pd.read_csv(splits_csv).dropna(subset=['Sequence']).reset_index(drop=True)
     row_indices = [hash_to_row[seq_hash(str(s))] for s in sp_df['Sequence']]
     X_all = emb_matrix[row_indices]
@@ -133,6 +140,18 @@ def main():
     joblib.dump(all_models, os.path.join(pair_dir, f'{args.feature_name}_all_splits.pkl'))
     if 0 in all_models:
       joblib.dump(all_models[0], os.path.join(pair_dir, f'{args.feature_name}.pkl'))
+
+    # Save per-sequence out-of-fold test predictions for identity stratification
+    pred_dir = os.path.join(os.path.dirname(os.path.abspath(out_csv)), 'test_preds')
+    os.makedirs(pred_dir, exist_ok=True)
+    pred_rows = []
+    has_entry = 'Entry' in sp_df.columns
+    for r in res_list:
+      e_ids = sp_df['Entry'].iloc[r['test_idx']].to_numpy() if has_entry else r['test_idx']
+      for e_id, yt, yp in zip(e_ids, r['y_te'], r['y_te_pred']):
+        pred_rows.append({'Entry': e_id, 'Fold': int(r['split']), 'y_true': int(yt), 'y_pred': int(yp)})
+    if pred_rows:
+      pd.DataFrame(pred_rows).to_csv(os.path.join(pred_dir, f'{pair_name}__{args.feature_name}.csv'), index=False)
 
     tr_acc, tr_acc_s = calc_mean_std([r['tr_acc'] for r in res_list])
     tr_bal, tr_bal_s = calc_mean_std([r['tr_bal'] for r in res_list])

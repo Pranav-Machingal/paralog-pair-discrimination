@@ -1,0 +1,7 @@
+System,PDB,Chain_P,Chain_Q,L_P,L_Q,Contacts_P,Contacts_Q,AFS_P,AFS_Q,AFS_P_in_P,AFS_P_in_Q,Pct_PP,Pct_PQ,AFS_Q_in_Q,AFS_Q_in_P,Pct_QQ,Pct_QP
+Tubulins,3JAR,A,B,432,429,113,108,"K,F,H,C,Y,A,I","Q,M,N",29,29,6.71,6.76,17,13,3.96,3.01
+Tubulins,5N5N,G,B,428,426,95,99,"K,F,H,C,Y,A,I","Q,M,N",26,28,6.07,6.57,18,14,4.23,3.27
+Histones,1AOI,C,D,115,99,73,68,"L,G,N,Q","K,S,M,T,F,Y",27,15,23.48,15.15,22,10,22.22,8.7
+Histones,3KWQ,C,D,107,93,73,68,"L,G,N,Q","K,S,M,T,F,Y",27,14,25.23,15.05,22,10,23.66,9.35
+Hemoglobins,1A3N,A,B,141,145,37,35,"P,S,E,D,Q","W,N,G,V,I",10,12,7.09,8.28,8,4,5.52,2.84
+Hemoglobins,2QSS,A,B,141,145,31,31,"P,S,E,D,Q","W,N,G,V,I",8,8,5.67,5.52,10,4,6.9,2.84

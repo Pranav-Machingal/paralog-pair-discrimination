@@ -143,7 +143,7 @@ def create_linear_svc(C=1.0, alpha=0.5, use_intercept=True, use_gpu=False, scale
     return make_pipeline(StandardScaler(), svc)
   return svc
 
-def prepare_cv_splits(X, y, scale=True, n_splits=5, random_state=42):
+def prepare_cv_splits(X, y, scale=True, n_splits=5, random_state=42, out_dtype=np.float64):
   """
   Pre-splits and pre-standardizes inner CV folds once to eliminate redundant StandardScaler passes.
   Ensures zero test leakage: StandardScaler is fit solely on X_tr and applied to X_va.
@@ -162,6 +162,9 @@ def prepare_cv_splits(X, y, scale=True, n_splits=5, random_state=42):
       scaler = StandardScaler()
       X_tr = scaler.fit_transform(X_tr)
       X_va = scaler.transform(X_va)
+    if out_dtype != np.float64:
+      X_tr = np.asarray(X_tr, dtype=out_dtype)
+      X_va = np.asarray(X_va, dtype=out_dtype)
     cv_splits.append((X_tr, y_tr, X_va, y_val))
   return cv_splits
 
@@ -221,8 +224,9 @@ def train_linear_svm_grid_search(X_train, y_train, use_gpu=False, scale=True, ve
   use_intercept = True if scale else not np.allclose(np.sum(X_train, axis=1), np.sum(X_train, axis=1)[0], atol=1e-5)
   effective_n_jobs = 1 if use_gpu else (min(4, os.cpu_count() or 4) if n_jobs == -1 else n_jobs)
 
-  # Pre-split and pre-standardize inner folds once
-  cv_splits = prepare_cv_splits(X_train, y_train, scale=scale, n_splits=5, random_state=random_state)
+  # Pre-split and pre-standardize inner folds once (float32 for cuML avoids 2x RAM & redundant casts)
+  out_dtype = np.float32 if use_gpu else np.float64
+  cv_splits = prepare_cv_splits(X_train, y_train, scale=scale, n_splits=5, random_state=random_state, out_dtype=out_dtype)
 
   # Stage 1: Coarse Grid
   coarse_C = np.logspace(-4, 3, 8) if scale else np.logspace(-3, 3, 7)
@@ -257,7 +261,10 @@ def train_linear_svm_grid_search(X_train, y_train, use_gpu=False, scale=True, ve
   if verbose:
     print(f"    Best params: C={best_C:.4g}, alpha={best_alpha:.2f} (Val AM: {val_bal:.4f}, Acc: {val_acc:.4f}, F1: {val_f1:.4f})")
     
-  # Train final model on complete X_train
+  # Train final model on complete X_train and release inner-CV split buffers
+  del cv_splits
+  import gc
+  gc.collect()
   final_clf = create_linear_svc(C=best_C, alpha=best_alpha, use_intercept=use_intercept, use_gpu=use_gpu, scale=scale, random_state=random_state)
   final_clf.fit(X_train, y_train)
   

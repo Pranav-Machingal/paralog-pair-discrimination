@@ -41,8 +41,10 @@ PAIR_LABELS = {
 }
 
 CORE_ORDER = ['profile_hmm', 'aac', 'dpc', '2oaac', 'tpc', '3oaac']
+SP_ALL_ORDER = ['profile_hmm', 'esmc_600m', '3oaac', '2oaac', 'dpc', 'tpc', 'aac']
 FEAT_LABELS = {
   'profile_hmm': 'Profile HMM',
+  'esmc_600m': 'ESM-C 600M',
   'aac': 'AAC',
   'dpc': 'DPC',
   '2oaac': '2-OAAC',
@@ -52,6 +54,7 @@ FEAT_LABELS = {
 # Colorblind-safe Okabe-Ito-inspired palette
 FEAT_COLORS = {
   'profile_hmm': '#C0392B',
+  'esmc_600m': '#8E44AD',
   'aac': '#7F8C8D',
   'dpc': '#E69F00',
   '2oaac': '#56B4E9',
@@ -233,7 +236,7 @@ def plot_topk_mci_curves(sp_df, tk_df, out_path):
   ax1.set_xticklabels(x_labels, fontsize=9.0)
   ax1.set_xlabel('Top-$k$ MCI-Ranked Amino Acids', fontsize=9.5, fontweight='bold')
   ax1.set_ylabel('Mean Test AM Score (24 Pairs)', fontsize=9.5, fontweight='bold')
-  ax1.set_ylim(0.75, 0.975)
+  ax1.set_ylim(0.75, 0.996)
   ax1.set_title('(a) Mean Performance vs. Subset Size $k$', fontsize=10.5, fontweight='bold', pad=7)
   ax1.grid(True, linestyle='--', alpha=0.45, zorder=0)
   ax1.legend(loc='lower right', ncol=2, fontsize=7.6, frameon=True,
@@ -241,11 +244,11 @@ def plot_topk_mci_curves(sp_df, tk_df, out_path):
 
   # Panel (b): Selected rescue cases (high-dimensional overfitting mitigation)
   rescue_cases = [
-    ('interleukin_1_alpha_vs_interleukin_1_beta', 'tpc', r'IL-1 $\alpha$ vs. $\beta$ (TPC)', '#009E73', 'o'),
-    ('cytochrome_p450_cyp3_vs_cytochrome_p450_cyp51', 'dpc', 'CYP3 vs. CYP51 (DPC)', '#E69F00', '^'),
+    ('cdk1_vs_cdk2', 'tpc', 'CDK1 vs. CDK2 (TPC)', '#009E73', 'o'),
+    ('trypsin_vs_chymotrypsin', 'aac', 'Trypsin vs. Chymo. (AAC)', '#7F8C8D', 's'),
+    ('ldh_a_vs_ldh_b', 'dpc', 'LDH-A vs. LDH-B (DPC)', '#E69F00', '^'),
     ('trypsin_vs_chymotrypsin', 'tpc', 'Trypsin vs. Chymo. (TPC)', '#0072B2', 'v'),
-    ('c3_nsat_vs_c4_nsat', 'dpc', 'C3- vs. C4-NSAT (DPC)', '#CC79A7', 's'),
-    ('cdk1_vs_cdk2', '2oaac', 'CDK1 vs. CDK2 (2-OAAC)', '#56B4E9', 'D'),
+    ('gale_vs_rmlb', 'aac', 'GalE vs. RmlB (AAC)', '#56B4E9', 'D'),
   ]
   for pair, feat, label, color, marker in rescue_cases:
     vals = []
@@ -260,10 +263,10 @@ def plot_topk_mci_curves(sp_df, tk_df, out_path):
   ax2.set_xticklabels(x_labels, fontsize=9.0)
   ax2.set_xlabel('Top-$k$ MCI-Ranked Amino Acids', fontsize=9.5, fontweight='bold')
   ax2.set_ylabel('Test AM Score', fontsize=9.5, fontweight='bold')
-  ax2.set_ylim(0.555, 1.03)
+  ax2.set_ylim(0.50, 1.03)
   ax2.set_title('(b) Rescue of Small-Sample Overfitting Cases', fontsize=10.5, fontweight='bold', pad=7)
   ax2.grid(True, linestyle='--', alpha=0.45, zorder=0)
-  ax2.legend(loc='lower left', ncol=2, fontsize=7.2, frameon=True,
+  ax2.legend(loc='lower right', ncol=2, fontsize=7.2, frameon=True,
              facecolor='white', edgecolor='#D0D3D4', framealpha=0.95, columnspacing=0.9, handlelength=1.6)
 
   fig.tight_layout(w_pad=2.0)
@@ -273,25 +276,144 @@ def plot_topk_mci_curves(sp_df, tk_df, out_path):
   print(f'Saved {out_path}')
 
 
-def main():
-  setup_style()
-  full_df = pd.read_csv(os.path.join(RESULTS_DIR, 'results.csv'))
-  sp_df = pd.read_csv(os.path.join(RESULTS_DIR, 'results_swissprot_only.csv'))
-  tk_df = pd.read_csv(os.path.join(RESULTS_DIR, 'topk_mci_results_swissprot_only.csv'))
+def plot_sp_benchmark_summary(sp_df, esmc_df, out_path):
+  """
+  Two-panel Swiss-Prot-only benchmark summary figure:
+    (a) Per-pair test AM scores across all 24 pairs comparing Profile HMM, ESM-C 600M, and 3-OAAC SVM.
+    (b) Across-pair distributions (individual pairs + mean ± s.d.) for all 7 Swiss-Prot-only models.
+  """
+  combined = pd.concat([
+    sp_df[sp_df['Feature'].isin(CORE_ORDER)][['Pair', 'Feature', 'Test_Balanced_Accuracy']],
+    esmc_df[['Pair', 'Feature', 'Test_Balanced_Accuracy']],
+  ], ignore_index=True)
+  piv = combined.pivot(index='Pair', columns='Feature', values='Test_Balanced_Accuracy')[SP_ALL_ORDER]
 
-  out_dir = os.path.join(RESULTS_DIR, 'figures')
+  # Order pairs top-to-bottom by worst score across {HMM, ESM-C, 3-OAAC} so challenging pairs stand out clearly
+  sort_key = piv[['profile_hmm', 'esmc_600m', '3oaac']].min(axis=1).sort_values(ascending=True)
+  ordered_pairs = list(sort_key.index)
+  y_pos = np.arange(len(ordered_pairs))[::-1]
+
+  fig, (ax1, ax2) = plt.subplots(
+    1, 2, figsize=(13.4, 5.55), gridspec_kw={'width_ratios': [1.36, 1.04]}
+  )
+
+  # Panel (a): Per-pair comparison dot-range plot (Profile HMM, ESM-C 600M, 3-OAAC)
+  for y, pair in zip(y_pos, ordered_pairs):
+    if y % 2 == 0:
+      ax1.axhspan(y - 0.5, y + 0.5, color='#F4F6F7', zorder=0)
+    vals = [piv.loc[pair, 'profile_hmm'], piv.loc[pair, 'esmc_600m'], piv.loc[pair, '3oaac']]
+    ax1.plot([min(vals), max(vals)], [y, y], color='#BDC3C7', lw=1.4, zorder=1)
+    ax1.scatter(piv.loc[pair, 'profile_hmm'], y, s=34, marker='o',
+                color=FEAT_COLORS['profile_hmm'], edgecolor='white', lw=0.45, zorder=3)
+    ax1.scatter(piv.loc[pair, 'esmc_600m'], y, s=32, marker='D',
+                color=FEAT_COLORS['esmc_600m'], edgecolor='white', lw=0.45, zorder=4)
+    ax1.scatter(piv.loc[pair, '3oaac'], y, s=36, marker='^',
+                color=FEAT_COLORS['3oaac'], edgecolor='white', lw=0.45, zorder=5)
+
+  ax1.set_yticks(y_pos)
+  ax1.set_yticklabels([PAIR_LABELS[p] for p in ordered_pairs], fontsize=7.6)
+  ax1.set_xlim(0.715, 1.02)
+  ax1.set_ylim(-0.6, len(ordered_pairs) - 0.4)
+  ax1.set_xlabel('Test AM Score (Balanced Accuracy)', fontsize=9.5, fontweight='bold')
+  ax1.set_title('(a) Per-Pair Comparison on Swiss-Prot-Only (24 Pairs)', fontsize=10.5, fontweight='bold', pad=7)
+  ax1.grid(axis='x', linestyle='--', alpha=0.45, zorder=1)
+
+  hmm_m = float(piv['profile_hmm'].mean())
+  esmc_m = float(piv['esmc_600m'].mean())
+  o3_m = float(piv['3oaac'].mean())
+  legend_a = [
+    mlines.Line2D([], [], marker='o', color='none', markerfacecolor=FEAT_COLORS['profile_hmm'],
+                  markeredgecolor='white', markersize=6.4, label=f'Profile HMM ({hmm_m:.3f})'),
+    mlines.Line2D([], [], marker='D', color='none', markerfacecolor=FEAT_COLORS['esmc_600m'],
+                  markeredgecolor='white', markersize=5.8, label=f'ESM-C 600M SVM ({esmc_m:.3f})'),
+    mlines.Line2D([], [], marker='^', color='none', markerfacecolor=FEAT_COLORS['3oaac'],
+                  markeredgecolor='white', markersize=6.5, label=f'3-OAAC SVM ({o3_m:.3f})'),
+  ]
+  ax1.legend(handles=legend_a, loc='lower left', fontsize=7.6, frameon=True,
+             facecolor='white', edgecolor='#D0D3D4', framealpha=0.95)
+
+  # Panel (b): All 7 Swiss-Prot-only models (individual pairs + mean ± s.d.)
+  rng = np.random.default_rng(42)
+  x_centers = np.arange(len(SP_ALL_ORDER))
+  hmm_mean = float(piv['profile_hmm'].mean())
+
+  for idx, feat in enumerate(SP_ALL_ORDER):
+    color = FEAT_COLORS[feat]
+    vals = piv[feat].to_numpy()
+    m, sd = float(np.mean(vals)), float(np.std(vals))
+    jit = rng.uniform(-0.14, 0.14, size=len(vals))
+    ax2.scatter(x_centers[idx] + jit, vals, s=20, color=color, alpha=0.45, edgecolor='none', zorder=2)
+    ax2.errorbar(x_centers[idx], m, yerr=sd, fmt='o', markersize=7.8,
+                 markerfacecolor=color, markeredgecolor='white', markeredgewidth=0.7,
+                 ecolor=color, elinewidth=1.9, capsize=4.0, zorder=4)
+    text_color = FEAT_COLORS['profile_hmm'] if feat == 'profile_hmm' else (FEAT_COLORS['3oaac'] if feat == '3oaac' else '#333333')
+    ax2.text(x_centers[idx], 1.045, f'{m:.3f}\nmin {vals.min():.2f}', ha='center', va='bottom',
+             fontsize=6.9, color=text_color,
+             fontweight='bold' if feat in ('profile_hmm', '3oaac') else 'normal')
+
+  ax2.axhline(hmm_mean, color=FEAT_COLORS['profile_hmm'], linestyle='--', lw=1.0, alpha=0.65, zorder=1)
+  ax2.set_xticks(x_centers)
+  ax2.set_xticklabels([FEAT_LABELS[f] for f in SP_ALL_ORDER], rotation=22, ha='right', fontsize=8.4)
+  ax2.set_ylim(0.56, 1.115)
+  ax2.set_xlim(-0.55, len(SP_ALL_ORDER) - 0.45)
+  ax2.set_ylabel('Test AM Score (Balanced Accuracy)', fontsize=9.5, fontweight='bold')
+  ax2.set_title('(b) All 7 Models: Mean $\\pm$ s.d. Across 24 Pairs', fontsize=10.5, fontweight='bold', pad=7)
+  ax2.grid(axis='y', linestyle='--', alpha=0.45, zorder=1)
+
+  legend_b = [
+    mlines.Line2D([], [], color=FEAT_COLORS['profile_hmm'], linestyle='--', lw=1.0,
+                  label=f'Profile HMM mean ({hmm_mean:.3f})'),
+  ]
+  ax2.legend(handles=legend_b, loc='lower left', fontsize=7.6, frameon=True,
+             facecolor='white', edgecolor='#D0D3D4', framealpha=0.95)
+
+  fig.tight_layout(w_pad=2.0)
+  os.makedirs(os.path.dirname(out_path), exist_ok=True)
+  fig.savefig(out_path, dpi=300, bbox_inches='tight', pad_inches=0.06)
+  plt.close(fig)
+  print(f'Saved {out_path}')
+
+
+def main():
+  import argparse
+  parser = argparse.ArgumentParser()
+  parser.add_argument('--sp-dir', type=str, default=None, help='Optional v2 directory (e.g. saved_results/v2_sp_mm95)')
+  parser.add_argument('--skip-dumbbell', action='store_true')
+  args = parser.parse_args()
+
+  setup_style()
+  if args.sp_dir:
+    sp_df = pd.concat([
+      pd.read_csv(os.path.join(args.sp_dir, 'results_linear_svm.csv')),
+      pd.read_csv(os.path.join(args.sp_dir, 'results_hmm.csv')),
+    ], ignore_index=True)
+    esmc_df = pd.read_csv(os.path.join(args.sp_dir, 'results_esmc.csv'))
+    tk_df = pd.read_csv(os.path.join(args.sp_dir, 'topk_mci_results.csv'))
+    full_df = pd.read_csv(os.path.join(RESULTS_DIR, 'results.csv'))
+  else:
+    full_df = pd.read_csv(os.path.join(RESULTS_DIR, 'results.csv'))
+    sp_df = pd.read_csv(os.path.join(RESULTS_DIR, 'results_swissprot_only.csv'))
+    esmc_df = pd.read_csv(os.path.join(RESULTS_DIR, 'results_esmc_swissprot_only.csv'))
+    tk_df = pd.read_csv(os.path.join(RESULTS_DIR, 'topk_mci_results_swissprot_only.csv'))
+
+  out_dir = os.path.join(args.sp_dir, 'figures') if args.sp_dir else os.path.join(RESULTS_DIR, 'figures')
   paper_fig_dir = os.path.join(BASE_DIR, 'paralog-paper', 'review_commons', 'Figures')
   os.makedirs(out_dir, exist_ok=True)
   os.makedirs(paper_fig_dir, exist_ok=True)
 
   fig1_name = 'full_vs_sp_drop_dumbbell.png'
   fig2_name = 'swissprot_topk_curves.png'
+  fig3_name = 'swissprot_benchmark_summary.png'
 
-  plot_full_vs_sp_dumbbell(full_df, sp_df, os.path.join(out_dir, fig1_name))
+  to_copy = [fig2_name, fig3_name]
+  if not args.skip_dumbbell:
+    plot_full_vs_sp_dumbbell(full_df, sp_df, os.path.join(out_dir, fig1_name))
+    to_copy.insert(0, fig1_name)
   plot_topk_mci_curves(sp_df, tk_df, os.path.join(out_dir, fig2_name))
+  plot_sp_benchmark_summary(sp_df, esmc_df, os.path.join(out_dir, fig3_name))
 
   # Copy to paper Figures directory for LaTeX inclusion
-  for fname in (fig1_name, fig2_name):
+  for fname in to_copy:
     src = os.path.join(out_dir, fname)
     dst = os.path.join(paper_fig_dir, fname)
     with open(src, 'rb') as f_in, open(dst, 'wb') as f_out:

@@ -14,6 +14,8 @@ parser = argparse.ArgumentParser(description="Compute MCI and SV scores using JA
 parser.add_argument('--features', nargs='+', default=['aac', '2oaac', 'dpc'], help='Features to compute scores for (e.g. aac 2oaac dpc)')
 parser.add_argument('--split-type', type=str, choices=['species', 'cluster'], default='species', help='Split strategy: species (default Protocol A) or cluster (legacy MMseqs2 80%%)')
 parser.add_argument('--dataset-mode', type=str, choices=['full', 'swissprot'], default='full', help='Dataset mode: full (SwissProt+TrEMBL) or swissprot (Swiss-Prot only)')
+parser.add_argument('--splits-dir', type=str, default=None, help='Optional override directory containing {pair}_folds.csv')
+parser.add_argument('--out-file', type=str, default=None, help='Optional override path for feature importance output CSV')
 parser.add_argument('--per-fold', action='store_true', help='Compute scores per fold (Fold!=k for k=0..4) with decoupled fold columns + Mean/Std (default True for swissprot mode)')
 parser.add_argument('--n-folds', type=int, default=5, help='Number of cross-validation folds when --per-fold is active (default: 5)')
 parser.add_argument('--backend', type=str, choices=['jax', 'gurobi'], default='jax', help='Optimization backend (default: jax)')
@@ -29,10 +31,13 @@ np.random.seed(args.seed)
 os.makedirs(RESULTS_DIR, exist_ok=True)
 
 is_per_fold = bool(args.per_fold or args.dataset_mode == 'swissprot')
-if args.dataset_mode == 'swissprot':
+if args.out_file is not None:
+  out_file = args.out_file
+elif args.dataset_mode == 'swissprot':
   out_file = f'{RESULTS_DIR}/feature_importance_scores_swissprot_only.csv'
 else:
   out_file = f'{RESULTS_DIR}/feature_importance_scores.csv'
+os.makedirs(os.path.dirname(os.path.abspath(out_file)), exist_ok=True)
 
 existing_results = []
 computed_tasks = set()
@@ -110,7 +115,19 @@ for group, fam1, fam2 in pairs:
   mode_tag = f"{args.dataset_mode.upper()}, Split={args.split_type}, PerFold={is_per_fold}"
   print(f"\nProcessing feature importance for {pair_name} [{args.backend.upper()}, {mode_tag}]...")
 
-  if args.dataset_mode == 'swissprot':
+  if args.splits_dir is not None:
+    pair_csv = os.path.join(args.splits_dir, f'{pair_name}_folds.csv')
+    if not os.path.exists(pair_csv):
+      print(f"  Error: {pair_csv} not found.")
+      continue
+    combined_df = pd.read_csv(pair_csv).dropna(subset=['Sequence']).reset_index(drop=True)
+    feat_all = {
+      f: np.array([FEATURE_FUNCS[f](s) for s in combined_df['Sequence']], dtype=np.float32)
+      for f in pending_features
+    }
+    folds_arr = combined_df['Fold'].to_numpy()
+    fam_arr = combined_df['Family'].to_numpy()
+  elif args.dataset_mode == 'swissprot':
     pair_csv = f'{SWISSPROT_SPLITS_DIR}/{pair_name}_folds.csv'
     if not os.path.exists(pair_csv):
       print(f"  Error: {pair_csv} not found. Run scripts/create_swissprot_splits.py first.")

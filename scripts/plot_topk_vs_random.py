@@ -22,8 +22,14 @@ FEAT_META = [
 
 
 def main():
-  sum_df = pd.read_csv(os.path.join(RESULTS_DIR, 'validation', 'topk_vs_random_tuned_swissprot_summary.csv'))
-  pp_df = pd.read_csv(os.path.join(RESULTS_DIR, 'validation', 'topk_vs_random_tuned_swissprot_per_pair.csv'))
+  import argparse
+  parser = argparse.ArgumentParser()
+  parser.add_argument('--val-dir', type=str, default=os.path.join(RESULTS_DIR, 'validation'))
+  parser.add_argument('--out-fig', type=str, default=os.path.join(RESULTS_DIR, 'figures', 'swissprot_topk_vs_random.png'))
+  args = parser.parse_args()
+
+  sum_df = pd.read_csv(os.path.join(args.val_dir, 'topk_vs_random_tuned_swissprot_summary.csv'))
+  pp_df = pd.read_csv(os.path.join(args.val_dir, 'topk_vs_random_tuned_swissprot_per_pair.csv'))
 
   plt.rcParams.update({
     'font.family': 'DejaVu Sans',
@@ -81,7 +87,7 @@ def main():
   )
   fig.tight_layout(rect=[0.0, 0.0, 1.0, 0.94])
 
-  out_fig = os.path.join(RESULTS_DIR, 'figures', 'swissprot_topk_vs_random.png')
+  out_fig = args.out_fig
   os.makedirs(os.path.dirname(out_fig), exist_ok=True)
   fig.savefig(out_fig, dpi=300, bbox_inches='tight')
   plt.close(fig)
